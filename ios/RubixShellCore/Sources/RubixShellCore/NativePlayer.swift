@@ -60,6 +60,12 @@ public actor NativePlayer {
     }
     public func snapshot() -> NativePlaybackState { updateTime(); sequence += 1; state.sequence = sequence; return state }
     public func setVisible(_ value: Bool) { visible = value; if value { startTicks(); publish() } }
+    public func recoverOutputConfiguration() throws {
+        guard state.status == "playing", !interrupted, let current = driver,
+              !current.engine.isRunning || !current.node.isPlaying else { return }
+        updateTime(); token = UUID(); current.close(); current.deactivateSession(); driver = nil
+        state.delivered = nil; state.status = "paused"; try play()
+    }
     public func invalidateAudioOutput() { pause(); driver?.close(); driver = nil; state.delivered = nil; publish(); persist() }
     public func reset() async { activation = UUID(); resetState(); await cache.pin(nil) }
     private func resetState() {
@@ -212,6 +218,7 @@ public actor NativePlayer {
     }
     #if DEBUG
     func renderSamplesForTesting(_ frames: Int) throws -> [Float] { guard let driver = driver else { throw NativeError.unsupportedAudio }; return try driver.renderSamplesForTesting(frames) }
+    func stopOutputForTesting() { updateTime(); driver?.engine.stop() }
     func sourceCountForTesting() -> Int { driver?.sourceCount ?? 0 }
     #endif
 }

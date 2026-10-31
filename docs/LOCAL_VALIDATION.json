@@ -12,7 +12,7 @@
     "passed": 39,
     "failed": 0
   },
-  "native": "25 tests required on macOS; actual current-revision Actions report is authoritative",
+  "native": "26 tests required on macOS; actual current-revision Actions report is authoritative",
   "physicalDevice": "not tested",
   "privateTailscaleServer": "not tested",
   "signing": "not performed"

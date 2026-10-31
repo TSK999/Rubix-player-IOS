@@ -95,7 +95,9 @@ artwork, original duration/position and playback rate. Artwork and commands neve
 use browser transport. Observers/remote targets have one native owner. Headphone
 removal pauses; interruption resume requires the system's shouldResume flag and
 no intervening user pause/stop. Media-service reset invalidates the driver and
-requires a deliberate Play. No auto-resume on app launch or foregrounding.
+requires a deliberate Play. Output configuration changes recreate a stopped
+driver at the last source position only if playback was active; paused/interrupted
+playback stays paused. No auto-resume on app launch or foregrounding.
 
 The single native graph is player → AVAudioUnitVarispeed → AVAudioUnitTimePitch →
 AVAudioUnitEQ (ten bands and global preamp) → mixer → output. The same player node

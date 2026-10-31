@@ -43,7 +43,7 @@ require(checks["sourceCommit"] == revision and checks["status"] == "passed", "Sh
 run(["swift", "test", "--package-path", "ios/RubixShellCore"], "swift-tests.log")
 native_log = (reports / "swift-tests.log").read_text()
 native_counts = [int(count) for count in re.findall(r"Executed (\d+) tests?, with 0 failures", native_log)]
-require(native_counts and max(native_counts) >= 25, "Expected all native preferences, transport, decoder and queue tests to execute")
+require(native_counts and max(native_counts) >= 26, "Expected all native preferences, transport, decoder and queue tests to execute")
 native_tests = {"passed": max(native_counts), "failed": 0, "evidence": "reports/swift-tests.log"}
 print(f"Native tests passed: {native_tests['passed']}.", flush=True)
 project = str(root / config["project"])

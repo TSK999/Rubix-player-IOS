@@ -13,6 +13,7 @@ import AVFAudio
     private var observers: [NSObjectProtocol] = []
     private var artworkKey: String?
     private var artwork: MPMediaItemArtwork?
+    private var routeTask: Task<Void,Never>?
     private var artworkTask: Task<Void,Never>?
     private var transfer: UIBackgroundTaskIdentifier = .invalid
     public init(player: NativePlayer, proxy: NativeProxy) { self.player = player; self.proxy = proxy }
@@ -40,7 +41,8 @@ import AVFAudio
             (AVAudioSession.routeChangeNotification,1),
             (AVAudioSession.mediaServicesWereResetNotification,2),
             (UIApplication.didEnterBackgroundNotification,3),
-            (UIApplication.didBecomeActiveNotification,4)
+            (UIApplication.didBecomeActiveNotification,4),
+            (Notification.Name.AVAudioEngineConfigurationChange,5)
         ] {
             observers.append(NotificationCenter.default.addObserver(forName:name,object:nil,queue:.main) { [weak self] note in
                 Task { @MainActor in self?.notification(note, action:action) }
@@ -63,15 +65,22 @@ import AVFAudio
         switch action {
         case 0:
             let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            if type == AVAudioSession.InterruptionType.began.rawValue { Task { await player.interruptionBegan() } }
+            if type == AVAudioSession.InterruptionType.began.rawValue { routeTask?.cancel(); Task { await player.interruptionBegan() } }
             else if type == AVAudioSession.InterruptionType.ended.rawValue {
                 let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
                 Task { do { try await player.interruptionEnded(shouldResume: options.contains(.shouldResume)) } catch { await player.reportControlError() } }
             }
         case 1:
-            if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { Task { await player.pause() } }
+            if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { routeTask?.cancel(); Task { await player.pause() } }
         case 2: Task { await player.invalidateAudioOutput() }
         case 3: backgroundTransfer()
+        case 5:
+            routeTask?.cancel()
+            routeTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds:200_000_000)
+                guard !Task.isCancelled, let self = self else { return }
+                do { try await self.player.recoverOutputConfiguration() } catch { await self.player.reportControlError() }
+            }
         default: endTransfer()
         }
     }
@@ -121,7 +130,7 @@ import AVFAudio
         guard transfer != .invalid else { return }; UIApplication.shared.endBackgroundTask(transfer); transfer = .invalid
     }
     public func stop() {
-        artworkTask?.cancel(); targets.forEach { $0.0.removeTarget($0.1) }; targets = []
+        routeTask?.cancel(); artworkTask?.cancel(); targets.forEach { $0.0.removeTarget($0.1) }; targets = []
         observers.forEach { NotificationCenter.default.removeObserver($0) }; observers = []; endTransfer()
         Task { await player.setSystemListener(nil) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil

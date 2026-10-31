@@ -17,7 +17,7 @@ advance and paused persistence without autoplay. Browser/React tests retain the
 existing suites and add native commands, compact state, stale reply rejection,
 account changes, real shared Home actions, Strict Mode and startup failure states.
 
-The macOS packager requires all 25 native Swift tests before device compilation.
+The macOS packager requires all 26 native Swift tests before device compilation.
 The workflow also requires all frontend, Rust, desktop Playwright and Node server
 regressions. No skipped cases, weaker assertions or enlarged timeouts hide errors.
 Failure stops packaging and retains logs. Native tests use fixtures and a memory
@@ -78,7 +78,8 @@ A native integration test hides the UI, plays three tracks through real native
 completion callbacks and downloads the two initially uncached files through a
 real local HTTP fixture. It asserts one source, two transfers, no UI state events,
 system state updates and foreground reconciliation. Additional tests check allowed
-interruption resume, explicit pause/stop suppression and stale preference writes.
+interruption resume, explicit pause/stop suppression, output configuration recovery
+with retained position/EQ/speed, and stale preference writes.
 Those tests exercise real native file/transport/audio code; they do not simulate
 an iPhone locking or a physical output device.
 

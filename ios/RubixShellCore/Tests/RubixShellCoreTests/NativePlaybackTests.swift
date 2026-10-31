@@ -239,7 +239,7 @@ final class NativeBackgroundTests: XCTestCase {
         let source = DownloadingAudioSource(cache:cache,http:http,url:server.url,account:account)
         let player = NativePlayer(proxy:source,cache:cache,persistence:folder.appendingPathComponent("state"),makeDriver:{NativeAudioDriver(offline:true)})
         await player.activateAccount(); let ui = PlaybackEvents(), system = PlaybackEvents()
-        await player.setListener { ui.append($0) }; await player.setSystemListener { system.append($0) }; await player.setVisible(false)
+        await player.setVisible(false); await player.setListener { ui.append($0) }; await player.setSystemListener { system.append($0) }
         try await player.loadQueue(["one","two","three"].map { NativeTrack(id:$0,title:$0) },index:0,quality:"original")
         for index in 0..<3 {
             let state = try await waitFor(player) { $0.status == "playing" && $0.index == index }
@@ -276,6 +276,30 @@ extension NativePlayerTests {
         try await player.applyPreferences(volume:0.6,quality:"original",audio:audio,revision:10)
         try await player.applyPreferences(volume:0.1,quality:"original",revision:9)
         value = await player.snapshot(); XCTAssertEqual(value.audio,audio); XCTAssertEqual(value.volume,0.6,accuracy:0.001)
+        await player.stop()
+    }
+}
+
+
+extension NativePlayerTests {
+    func testOutputConfigurationRecoveryPreservesPositionAndAudioSettingsWithoutAutoplayAfterPause() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); defer { try? FileManager.default.removeItem(at:folder) }
+        let (cache,http,proxy,account) = try await setup(folder); defer { http.shutdown() }
+        try await add("one",suffix:"flac",folder:folder,cache:cache,account:account)
+        let player = NativePlayer(proxy:proxy,cache:cache,persistence:folder.appendingPathComponent("state"),makeDriver:{NativeAudioDriver(offline:true)})
+        await player.activateAccount()
+        var audio = NativeAudioSettings(); audio.speed = 0.8; audio.eqEnabled = true; audio.preamp = -6
+        try await player.applyPreferences(volume:0.6,quality:"original",audio:audio,revision:1)
+        try await player.loadQueue([NativeTrack(id:"one",title:"One")],index:0,quality:"original")
+        _ = try await waitFor(player) { $0.status == "playing" }
+        _ = try await player.renderSamplesForTesting(48000)
+        let before = await player.snapshot()
+        await player.stopOutputForTesting(); try await player.recoverOutputConfiguration()
+        let recovered = try await waitFor(player) { $0.status == "playing" }
+        XCTAssertEqual(recovered.time,before.time,accuracy:0.05); XCTAssertEqual(recovered.audio,audio)
+        let count = await player.sourceCountForTesting(); XCTAssertEqual(count,1)
+        await player.pause(); await player.stopOutputForTesting(); try await player.recoverOutputConfiguration()
+        let paused = await player.snapshot(); XCTAssertEqual(paused.status,"paused")
         await player.stop()
     }
 }
