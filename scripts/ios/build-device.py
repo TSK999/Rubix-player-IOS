@@ -43,7 +43,7 @@ require(checks["sourceCommit"] == revision and checks["status"] == "passed", "Sh
 run(["swift", "test", "--package-path", "ios/RubixShellCore"], "swift-tests.log")
 native_log = (reports / "swift-tests.log").read_text()
 native_counts = [int(count) for count in re.findall(r"Executed (\d+) tests?, with 0 failures", native_log)]
-require(native_counts and max(native_counts) >= 19, "Expected all native preferences, transport, decoder and queue tests to execute")
+require(native_counts and max(native_counts) >= 25, "Expected all native preferences, transport, decoder and queue tests to execute")
 native_tests = {"passed": max(native_counts), "failed": 0, "evidence": "reports/swift-tests.log"}
 print(f"Native tests passed: {native_tests['passed']}.", flush=True)
 project = str(root / config["project"])
@@ -83,12 +83,12 @@ ipa = output / name
 ipa.unlink(missing_ok=True)
 run(["ditto", "-c", "-k", "--keepParent", "--norsrc", str(payload), str(ipa)])
 validation = validate_ipa(ipa, values["PRODUCT_BUNDLE_IDENTIFIER"], package["version"], values["CURRENT_PROJECT_VERSION"], config["deploymentTarget"])
-report = {"milestone": 2, "sourceCommit": revision, "tools": tools, "project": config["project"], "scheme": config["scheme"],
+report = {"milestone": 3, "sourceCommit": revision, "tools": tools, "project": config["project"], "scheme": config["scheme"],
           "target": config["target"], "productName": values["FULL_PRODUCT_NAME"], "artifact": validation,
           "sharedTests": checks, "nativeTests": native_tests,
           "signing": "not performed", "installation": "not tested", "physicalDeviceTests": "not tested",
-          "nativePlayback": "foreground AVAudioEngine; native complete-track download before playback",
-          "privateServerConnection": "not tested in CI", "backgroundPlayback": "not implemented (M3)", "nativeEffects": "not implemented (M4)"}
+          "nativePlayback": "native AVAudioEngine with EQ, varispeed/time-pitch and native queue",
+          "privateServerConnection": "not tested in CI", "backgroundPlayback": "implemented; iPhone lock/route/network testing still required", "nativeEffects": "EQ/preamp and speed/pitch implemented; reverb/visualization not included"}
 (output / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
 (output / (name + ".sha256")).write_text(validation["sha256"] + "  " + name + "\n")
 print(json.dumps(report, indent=2))

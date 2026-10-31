@@ -44,15 +44,13 @@ beforeEach(async () => {
   mocks.restore
     .mockReset()
     .mockResolvedValue({ session: { sequence: 1, status: 'signed-out' }, playback: iosPlayback() });
-  mocks.session
-    .mockReset()
-    .mockImplementation(
-      async () =>
-        (await mocks.restore.mock.results.at(-1)?.value)?.session ?? {
-          sequence: 0,
-          status: 'signed-out',
-        },
-    );
+  mocks.session.mockReset().mockImplementation(
+    async () =>
+      (await mocks.restore.mock.results.at(-1)?.value)?.session ?? {
+        sequence: 0,
+        status: 'signed-out',
+      },
+  );
   mocks.albums.mockReset().mockResolvedValue([]);
   document.body.innerHTML = '';
   startup = await import('../src/platforms/ios/startup');

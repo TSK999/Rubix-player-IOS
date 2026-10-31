@@ -1,26 +1,19 @@
 {
+  "milestone": 3,
   "date": "2026-10-31",
-  "milestone": 2,
-  "environment": {
-    "os": "Linux",
-    "node": "24.22.1",
-    "npm": "11.9.0"
-  },
-  "targetedFrontend": {
-    "passed": 37,
-    "failed": 0
-  },
-  "nativeTests": "19 tests required on the macOS runner; not executable on Linux",
-  "nativePlayback": "foreground, native complete-track download before AVAudioEngine playback",
-  "signing": "not performed",
-  "physicalDevice": "not tested",
-  "privateServer": "not tested",
-  "remoteResults": "The successful exact-revision Actions build-report.json is authoritative for full suites and the device IPA.",
   "frontend": {
-    "passed": 128,
+    "passed": 130,
     "failed": 0,
-    "files": 25,
+    "files": 26,
     "productionBuild": "passed",
     "testTypeScript": "passed"
-  }
+  },
+  "targetedIOSFrontend": {
+    "passed": 39,
+    "failed": 0
+  },
+  "native": "25 tests required on macOS; actual current-revision Actions report is authoritative",
+  "physicalDevice": "not tested",
+  "privateTailscaleServer": "not tested",
+  "signing": "not performed"
 }

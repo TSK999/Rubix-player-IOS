@@ -1,6 +1,10 @@
 import Foundation
 
-public actor NativeProxy {
+public protocol NativeAudioSource: Sendable {
+    func account() async throws -> String
+    func audio(track: NativeTrack, quality: String, progress: @escaping @Sendable (Int64,Int64?) -> Void) async throws -> (URL,Bool)
+}
+public actor NativeProxy: NativeAudioSource {
     public let cache: NativeCache
     private let vault: SessionVault
     private let http: NativeHTTP

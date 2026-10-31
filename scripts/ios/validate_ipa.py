@@ -67,6 +67,7 @@ def validate_ipa(path, bundle_id, version, build, deployment_target):
         require(info.get("CFBundleDisplayName") == "Rubix Player", "Wrong display name")
         require(1 in info.get("UIDeviceFamily", []), "iPhone support missing")
         require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "Simulator product")
+        require(info.get("UIBackgroundModes") == ["audio"], "Native audio background mode missing or unexpected modes added")
         executable = info.get("CFBundleExecutable", "")
         require(executable and "/" not in executable, "Invalid executable name")
         binary = root + "/" + executable

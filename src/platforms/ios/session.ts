@@ -40,19 +40,17 @@ export function applyNativeSession(value: IOSSession) {
   useIOSShell.setState({ session: value });
   const { snapshot, booting } = useApp.getState();
   if (snapshot)
-    useApp
-      .getState()
-      .applySnapshot(
-        {
-          ...snapshot,
-          connected: value.status === 'authenticated',
-          server: value.username
-            ? { url: useIOSShell.getState().endpoint, username: value.username }
-            : null,
-          restoreError: value.message ?? null,
-        },
-        booting,
-      );
+    useApp.getState().applySnapshot(
+      {
+        ...snapshot,
+        connected: value.status === 'authenticated',
+        server: value.username
+          ? { url: useIOSShell.getState().endpoint, username: value.username }
+          : null,
+        restoreError: value.message ?? null,
+      },
+      booting,
+    );
 }
 export function applySessionResult(value: IOSSessionResult) {
   applyNativeSession(value.session);

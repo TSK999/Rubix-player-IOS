@@ -1,4 +1,4 @@
-# iOS testing — milestone 2
+# iOS testing — milestone 3
 
 `build-report.json` in each successful Actions artifact records the exact source
 commit, actual test counts, toolchain, physical-device binary validation, IPA
@@ -17,7 +17,7 @@ advance and paused persistence without autoplay. Browser/React tests retain the
 existing suites and add native commands, compact state, stale reply rejection,
 account changes, real shared Home actions, Strict Mode and startup failure states.
 
-The macOS packager requires all 19 native Swift tests before device compilation.
+The macOS packager requires all 25 native Swift tests before device compilation.
 The workflow also requires all frontend, Rust, desktop Playwright and Node server
 regressions. No skipped cases, weaker assertions or enlarged timeouts hide errors.
 Failure stops packaging and retains logs. Native tests use fixtures and a memory
@@ -62,5 +62,26 @@ available to CI. Never put passwords into repository fixtures.
 | Headphones/Bluetooth/AirPlay, interruptions, background pause and foreground recovery | Not tested |
 | Sustained listening, memory/CPU/heat and audible transition measurements | Not tested |
 
-Background/system playback is M3; effects/analysis M4; permanent downloads M5.
-None is claimed complete by this milestone.
+M3 implements native background/system playback, EQ/preamp and speed/pitch.
+Physical-device verification remains outstanding. Reverb/analysis and permanent
+downloads are not part of this release.
+
+## M3 automated coverage
+
+The new native suite renders generated 1 kHz PCM at 0.50/0.80/1.25/1.50× and
+measures actual output frequency, source position and unchanged duration; pitch
+preservation is measured at 0.80 and 1.25×. Every EQ band is measured at its center
+frequency, including actual +6 dB gain, bypass unity and preamp compensation.
+Live changes retain the running engine and one source node.
+
+A native integration test hides the UI, plays three tracks through real native
+completion callbacks and downloads the two initially uncached files through a
+real local HTTP fixture. It asserts one source, two transfers, no UI state events,
+system state updates and foreground reconciliation. Additional tests check allowed
+interruption resume, explicit pause/stop suppression and stale preference writes.
+Those tests exercise real native file/transport/audio code; they do not simulate
+an iPhone locking or a physical output device.
+
+The frontend tests verify that all ten sliders, gain, presets, speed and pitch
+controls persist through the native preference bridge. Packaging validates the
+actual audio background mode, physical-device Mach-O, identity and bundled assets.

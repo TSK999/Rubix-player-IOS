@@ -1,9 +1,9 @@
-# Native iOS architecture — milestone 2
+# Native iOS architecture — milestone 3
 
 The existing React mobile/library UI runs in the bundled Capacitor WKWebView.
 Native URLSession handles sign-in, session restoration, library requests, artwork
 and audio acquisition through the existing private Rubix Node proxy. One native
-AVAudioEngine and AVAudioPlayerNode own foreground playback. This is complete-track
+AVAudioEngine and AVAudioPlayerNode own playback in foreground and background. This is complete-track
 download before playback, not progressive streaming.
 
 | Component | Responsibility |
@@ -79,8 +79,42 @@ restore/ping, library request and final native connectivity check. Failure opens
 the disconnected/cached offline state without false Ready or permanent overlay;
 critical settings failure offers Retry. No audio session or autoplay at launch.
 
-M2 explicitly pauses on lock/background, interruption and headphone removal.
-M3 adds background playback and system remote/Now Playing controls; M4 adds native
-speed/pitch, EQ/reverb and real analysis. Those controls are not simulated here.
-Permanent offline downloads remain M5. Phone/private-server acceptance remains
-separate from CI rendering/transport tests.
+## Background, system controls and DSP
+
+`NativeSystemMedia` is an application-lifetime iOS service, installed once by
+NativeServices. The packaged Info.plist enables only the audio background mode.
+AVAudioSession playback category is activated on Play. Backgrounding hides UI
+notifications without pausing the native engine. Native queue completion,
+lookahead and disk acquisition continue independently of WKWebView. A bounded
+UIApplication background task bridges a track download gap; expiry cancels the
+load with an actionable error rather than pretending audio is playing.
+
+MPRemoteCommandCenter handles play/pause/toggle, stop, previous/next and source-time
+seeking. MPNowPlayingInfoCenter receives actual title/artist/album, native cached
+artwork, original duration/position and playback rate. Artwork and commands never
+use browser transport. Observers/remote targets have one native owner. Headphone
+removal pauses; interruption resume requires the system's shouldResume flag and
+no intervening user pause/stop. Media-service reset invalidates the driver and
+requires a deliberate Play. No auto-resume on app launch or foregrounding.
+
+The single native graph is player → AVAudioUnitVarispeed → AVAudioUnitTimePitch →
+AVAudioUnitEQ (ten bands and global preamp) → mixer → output. The same player node
+and units are reused for track changes/seeks. EQ is parametric, one octave wide,
+at 31/62/125/250/500/1k/2k/4k/8k/16k Hz, gain −12…+12 dB and preamp −24…0 dB.
+Bypass also restores unity preamp. Existing preset/custom settings use the same
+atomic native preference file; updates apply to the live graph and report errors.
+
+Speed is 0.50–1.50× in 0.05 steps. Coupled mode uses varispeed only; Preserve Pitch
+uses time-pitch only, with the other rate neutral to avoid multiplying the speed.
+Controls do not restart playback or change original file duration. Source-time
+seeking remains native. No bit-perfect claim is made for processed audio.
+
+The frequency curve queries the actual Audio Unit frequency response property.
+When the current Audio Unit/runtime does not expose it, the UI explicitly marks
+the curve unavailable. It does not draw an estimated curve as a measurement.
+Reverb, native visualization and permanent offline downloads remain future work.
+
+Actual phone lock-screen behavior, Bluetooth/AirPlay/calls, private Tailscale
+access, long gaps and CPU/heat still require physical-device acceptance. The
+native hidden-state tests are not represented as locked-iPhone evidence. Force
+quit, server outages and arbitrary background download time are not guaranteed.

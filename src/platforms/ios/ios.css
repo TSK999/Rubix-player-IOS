@@ -98,3 +98,29 @@ html[data-platform='ios'] body {
   width: 100%;
   margin-top: 12px;
 }
+.ios-native-audio .eq-bands {
+  overflow-x: auto;
+  grid-template-columns: repeat(10, minmax(38px, 1fr));
+  padding-bottom: 8px;
+}
+.ios-native-audio .eq-band input[type='range'] {
+  width: 22px;
+  min-height: 110px;
+  margin: auto;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: var(--rubix-accent);
+}
+.ios-native-audio .eq-band {
+  text-align: center;
+}
+.ios-native-audio .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ios-native-audio .save-preset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

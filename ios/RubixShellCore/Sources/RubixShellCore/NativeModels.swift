@@ -81,6 +81,7 @@ public struct NativePlaybackState: Codable, Sendable {
     public var downloadBytes: Int64 = 0
     public var downloadTotal: Int64?
     public var fromCache = false
+    public var audio: NativeAudioSettings?
     public var delivered: NativeAudioFacts?
     public init() {}
     public var current: NativeQueueEntry? { queue.indices.contains(index) ? queue[index] : nil }

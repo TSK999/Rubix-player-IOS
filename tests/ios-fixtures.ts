@@ -24,7 +24,7 @@ export const iosPlayback = (patch: Partial<IOSPlaybackState> = {}): IOSPlaybackS
   ...patch,
 });
 export const iosBootstrap = (): IOSBootstrap => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   preferences: webDefaults(),
   endpoint: '',
   info: {
@@ -35,11 +35,11 @@ export const iosBootstrap = (): IOSBootstrap => ({
   },
   recoveredPreferences: false,
   capabilities: {
-    milestone: 2,
+    milestone: 3,
     nativePlayback: true,
     networking: true,
-    backgroundPlayback: false,
-    effects: false,
+    backgroundPlayback: true,
+    effects: true,
     playbackMode: 'download-before-playback',
   },
 });
@@ -50,35 +50,30 @@ export function iosBridge(): RubixShellBridge {
     saveEndpoint: vi.fn().mockResolvedValue(undefined),
     importDocument: vi.fn().mockResolvedValue({ data: null }),
     exportDocument: vi.fn().mockResolvedValue({ saved: true }),
-    restoreSession: vi
-      .fn()
-      .mockResolvedValue({
-        session: { sequence: 1, status: 'signed-out' },
-        playback: iosPlayback(),
-      }),
+    restoreSession: vi.fn().mockResolvedValue({
+      session: { sequence: 1, status: 'signed-out' },
+      playback: iosPlayback(),
+    }),
     sessionState: vi.fn().mockResolvedValue({ sequence: 1, status: 'signed-out' }),
-    login: vi
-      .fn()
-      .mockResolvedValue({
-        session: {
-          sequence: 2,
-          status: 'authenticated',
-          username: 'listener',
-          namespace: 'a'.repeat(64),
-        },
-        playback: iosPlayback(),
-      }),
-    logout: vi
-      .fn()
-      .mockResolvedValue({
-        session: { sequence: 3, status: 'signed-out' },
-        playback: iosPlayback(),
-      }),
+    login: vi.fn().mockResolvedValue({
+      session: {
+        sequence: 2,
+        status: 'authenticated',
+        username: 'listener',
+        namespace: 'a'.repeat(64),
+      },
+      playback: iosPlayback(),
+    }),
+    logout: vi.fn().mockResolvedValue({
+      session: { sequence: 3, status: 'signed-out' },
+      playback: iosPlayback(),
+    }),
     metadata: vi.fn().mockResolvedValue({ json: '{}' }),
     artwork: vi.fn().mockResolvedValue({ path: 'file:///cache/cover' }),
     playback: vi.fn().mockResolvedValue(iosPlayback({ sequence: 2 })),
     playbackState: vi.fn().mockResolvedValue(iosPlayback()),
     setVisible: vi.fn().mockResolvedValue(undefined),
+    equalizerResponse: vi.fn().mockResolvedValue({ response: null }),
     cacheUsage: vi.fn().mockResolvedValue({ bytes: 0, limit: 512 * 1048576 }),
     addListener: vi.fn().mockResolvedValue({ remove: vi.fn().mockResolvedValue(undefined) }),
   };

@@ -39,8 +39,8 @@ export function createIOSAdapter(
     requireIOS();
     const value = await bridge.bootstrap();
     if (
-      value.schemaVersion !== 2 ||
-      value.capabilities?.milestone !== 2 ||
+      value.schemaVersion !== 3 ||
+      value.capabilities?.milestone !== 3 ||
       !value.capabilities.networking ||
       !value.capabilities.nativePlayback ||
       !value.info?.bundleIdentifier

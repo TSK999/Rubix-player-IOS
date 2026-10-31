@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { NativeAudioControls } from './AudioControls';
 import { ThemeSettings } from '../../components/settings/ThemeSettings';
 import { useApp, messageOf } from '../../stores/app';
 import { useIOSShell } from './state';
@@ -180,6 +181,7 @@ export function IOSSettings() {
         <h1>Settings</h1>
       </div>
       <NativeConnection />
+      <NativeAudioControls />
       <ThemeSettings />
       <section className="settings-section">
         <h2>Playback</h2>
@@ -215,8 +217,8 @@ export function IOSSettings() {
           />
         </label>
         <p className="audio-note">
-          Use the iPhone volume buttons for output volume. Playback pauses on lock or background in
-          this milestone. Native effects and system media controls are not enabled.
+          Use the iPhone volume buttons for output volume. Playback continues in the background with
+          lock-screen controls. EQ and speed use the native audio engine.
         </p>
       </section>
       <section className="settings-section">

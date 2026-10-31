@@ -1,9 +1,9 @@
-# Rubix Player iOS — milestone 2
+# Rubix Player iOS — milestone 3
 
 The bundled native target now implements private-proxy sign-in, library/artwork
-transport and foreground native playback. Each track downloads fully before Play.
-One native service owns the queue. Background/system playback and effects remain
-later milestones. The latest successful Actions report is authoritative for this
+transport and native playback. Each track downloads fully before Play.
+One native service owns the queue. Background/system playback, native EQ and speed/pitch are implemented.
+Actual phone testing remains a separate acceptance gate. The latest successful Actions report is authoritative for this
 revision's compile/test/IPA result. Signing and phone/server tests remain manual.
 
 ## Baseline and targets

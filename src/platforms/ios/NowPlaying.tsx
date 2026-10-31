@@ -4,6 +4,7 @@ import { useApp } from '../../stores/app';
 import { usePlayback, currentTrack } from '../../stores/playback';
 import { Artwork, IconButton, formatTime } from '../../components/ui';
 import { Transport, SeekControl } from '../../components/TransportControls';
+import { NativeAudioControls } from './AudioControls';
 import { useIOSPlayback, player } from './player';
 export function NativeDialog({
   label,
@@ -127,6 +128,7 @@ export function NativeNowPlaying() {
         <button className="button secondary" onClick={() => player.stop()}>
           Stop
         </button>
+        <NativeAudioControls />
         <section className="settings-section">
           <h2>Audio Info</h2>
           {source && <p>Source: {source}</p>}
@@ -141,8 +143,7 @@ export function NativeNowPlaying() {
             {s?.fromCache
               ? 'Playing a cached file.'
               : 'Tracks download completely before playback.'}{' '}
-            Output uses iOS audio processing. Playback pauses on lock or background. Native effects
-            are not enabled.
+            Output uses iOS audio processing. Playback continues in the background.
           </p>
         </section>
       </div>

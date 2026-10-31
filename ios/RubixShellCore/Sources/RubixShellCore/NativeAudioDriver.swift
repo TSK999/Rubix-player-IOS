@@ -7,12 +7,20 @@ public struct NativeAudioFacts: Codable, Sendable { public let codec: String; pu
 public final class NativeAudioDriver: @unchecked Sendable {
     public let engine = AVAudioEngine()
     public let node = AVAudioPlayerNode()
+    public let varispeed = AVAudioUnitVarispeed()
+    public let timePitch = AVAudioUnitTimePitch()
+    public let equalizer = AVAudioUnitEQ(numberOfBands: 10)
+    private var audio = NativeAudioSettings()
     private var file: AVAudioFile?
     private var baseFrame: AVAudioFramePosition = 0
     private var frozen = 0.0
     private var playing = false
     private let offline: Bool
-    public init(offline: Bool = false) { self.offline = offline; engine.attach(node) }
+    public init(offline: Bool = false) { self.offline = offline
+        ([node, varispeed, timePitch, equalizer] as [AVAudioNode]).forEach { engine.attach($0) }
+        for (band, frequency) in zip(equalizer.bands, NativeAudioSettings.frequencies) {
+            band.filterType = .parametric; band.frequency = frequency; band.bandwidth = 1; band.bypass = false
+        } }
     public var sourceCount: Int { engine.attachedNodes.filter { $0 is AVAudioPlayerNode }.count }
     public var duration: Double { guard let file = file else { return 0 }; return Double(file.length) / file.processingFormat.sampleRate }
     public var facts: NativeAudioFacts? {
@@ -26,7 +34,13 @@ public final class NativeAudioDriver: @unchecked Sendable {
         do {
             let file = try AVAudioFile(forReading: url)
             guard file.length > 0, file.length <= Int64(UInt32.max), file.processingFormat.sampleRate.isFinite, file.processingFormat.sampleRate > 0, (1...8).contains(file.processingFormat.channelCount) else { throw NativeError.unsupportedAudio }
-            self.file = file; engine.disconnectNodeOutput(node); engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            self.file = file
+            for unit in [node, varispeed, timePitch, equalizer] as [AVAudioNode] { engine.disconnectNodeOutput(unit) }
+            engine.connect(node, to: varispeed, format: file.processingFormat)
+            engine.connect(varispeed, to: timePitch, format: file.processingFormat)
+            engine.connect(timePitch, to: equalizer, format: file.processingFormat)
+            engine.connect(equalizer, to: engine.mainMixerNode, format: file.processingFormat)
+            applyAudio()
             if offline { engine.disableManualRenderingMode(); try engine.enableManualRenderingMode(.offline, format: file.processingFormat, maximumFrameCount: 4096) }
             try seek(time, completion: completion)
         } catch { close(); throw NativeError.unsupportedAudio }
@@ -51,7 +65,7 @@ public final class NativeAudioDriver: @unchecked Sendable {
     }
     public func pause() { frozen = position(); node.pause(); engine.pause(); playing = false }
     public func seek(_ time: Double, completion: @escaping @Sendable () -> Void) throws {
-        guard let file = file, time.isFinite else { throw NativeError.invalidRequest }; node.stop(); playing = false
+        guard let file = file, time.isFinite else { throw NativeError.invalidRequest }; node.stop(); engine.reset(); playing = false
         baseFrame = min(file.length - 1,max(0,Int64(max(0,min(time,duration)) * file.processingFormat.sampleRate))); frozen = Double(baseFrame) / file.processingFormat.sampleRate
         // Completion must enqueue actor work; stopping inside this callback can deadlock.
         // dataPlayedBack includes hardware latency and is only applicable to
@@ -59,8 +73,32 @@ public final class NativeAudioDriver: @unchecked Sendable {
         let callback: AVAudioPlayerNodeCompletionCallbackType = offline ? .dataRendered : .dataPlayedBack
         node.scheduleSegment(file, startingFrame: baseFrame, frameCount: AVAudioFrameCount(file.length - baseFrame), at: nil, completionCallbackType: callback) { _ in completion() }
     }
+    public func setAudio(_ value: NativeAudioSettings) throws {
+        try value.validate(); audio = value; applyAudio()
+    }
+    private func applyAudio() {
+        varispeed.rate = audio.preservePitch ? 1 : audio.speed
+        timePitch.rate = audio.preservePitch ? audio.speed : 1
+        timePitch.pitch = 0
+        equalizer.bypass = !audio.eqEnabled
+        equalizer.globalGain = audio.eqEnabled ? audio.preamp : 0
+        for (band,gain) in zip(equalizer.bands,audio.gains) { band.gain = gain }
+    }
+    public func response() -> NativeEQResponse? {
+        guard file != nil else { return nil }
+        let upper = min(20000, (file?.processingFormat.sampleRate ?? 44100) * 0.49)
+        let frequencies = (0..<128).map { 20 * pow(upper / 20, Double($0) / 127) }
+        if !audio.eqEnabled { return NativeEQResponse(frequencies: frequencies, db: Array(repeating: 0, count: 128)) }
+        var bins = frequencies.map { AudioUnitFrequencyResponseBin(mFrequency: $0, mMagnitude: 0) }
+        var size = UInt32(MemoryLayout<AudioUnitFrequencyResponseBin>.stride * bins.count)
+        let result = bins.withUnsafeMutableBytes { bytes in
+            AudioUnitGetProperty(equalizer.audioUnit, kAudioUnitProperty_FrequencyResponse, kAudioUnitScope_Global, 0, bytes.baseAddress!, &size)
+        }
+        guard result == noErr, bins.allSatisfy({ $0.mMagnitude.isFinite && $0.mMagnitude > 0 }) else { return nil }
+        return NativeEQResponse(frequencies: frequencies, db: bins.map { 20 * log10($0.mMagnitude) })
+    }
     public func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = min(1,max(0,volume)) }
-    public func close() { node.stop(); engine.stop(); playing = false; file = nil; baseFrame = 0; frozen = 0 }
+    public func close() { node.stop(); engine.stop(); engine.reset(); playing = false; file = nil; baseFrame = 0; frozen = 0 }
     public func deactivateSession() {
         #if os(iOS)
         if !offline { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }

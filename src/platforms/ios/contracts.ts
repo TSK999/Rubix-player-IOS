@@ -17,6 +17,10 @@ export interface IOSSession {
   message?: string;
 }
 export interface IOSPlaybackState extends PlaybackState {
+  audio?: Pick<
+    import('../../types/audio').AudioPreferences,
+    'speed' | 'preservePitch' | 'eqEnabled' | 'gains' | 'preamp'
+  >;
   sequence: number;
   downloadBytes: number;
   downloadTotal?: number | null;
@@ -56,16 +60,16 @@ export type IOSPlaybackCommand =
   | { command: 'move'; key: string; direction: -1 | 1 }
   | { command: 'clear'; upcomingOnly: boolean; exceptCurrent?: boolean };
 export interface IOSBootstrap {
-  schemaVersion: 2;
+  schemaVersion: 3;
   preferences?: unknown;
   endpoint: string;
   info: IOSAppInfo;
   capabilities: {
-    milestone: 2;
+    milestone: 3;
     nativePlayback: true;
     networking: true;
-    backgroundPlayback: false;
-    effects: false;
+    backgroundPlayback: true;
+    effects: true;
     playbackMode: 'download-before-playback';
   };
   recoveredPreferences: boolean;
@@ -88,6 +92,7 @@ export interface RubixShellBridge {
   playback(value: IOSPlaybackCommand): Promise<IOSPlaybackState>;
   playbackState(): Promise<IOSPlaybackState>;
   setVisible(value: { visible: boolean }): Promise<void>;
+  equalizerResponse(): Promise<{ response: { frequencies: number[]; db: number[] } | null }>;
   cacheUsage(): Promise<{ bytes: number; limit: number }>;
   addListener(
     event: 'appStateChange',

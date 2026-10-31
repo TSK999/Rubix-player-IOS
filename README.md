@@ -1,12 +1,13 @@
 # Rubix Player
 
-## Native iPhone target — milestone 2
+## Native iPhone target — milestone 3
 
 The Capacitor/Swift target reuses the existing library screens, themes, startup
 and settings. Native URLSession signs in through the existing private proxy;
-one AVAudioEngine owns foreground playback and the queue. Tracks download fully
-into a bounded temporary cache before playing. Background/system controls and
-native effects belong to later milestones.
+one AVAudioEngine owns background playback and the queue. Native lock-screen
+controls, ten-band EQ with preamp and presets, and 0.50–1.50× speed with optional
+pitch preservation are implemented. Tracks download fully into a bounded cache;
+native lookahead prepares the next file. Reverb and visualization remain later work.
 
 Read [build instructions](docs/IOS_BUILD_WINDOWS.md), [signing](docs/IOS_SIGNING.md),
 [architecture](docs/IOS_AUDIO_ARCHITECTURE.md) and [test status](docs/IOS_TESTING.md).

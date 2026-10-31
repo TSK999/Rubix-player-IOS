@@ -200,3 +200,82 @@ final class NativePlayerTests:XCTestCase{
   await player.reset();let empty=await player.snapshot();XCTAssertTrue(empty.queue.isEmpty);XCTAssertEqual(empty.status,"idle")
  }
 }
+
+#if os(macOS)
+private actor DownloadingAudioSource: NativeAudioSource {
+    let cache: NativeCache; let http: NativeHTTP; let url: URL; let namespace: String
+    private var requests = 0
+    init(cache: NativeCache, http: NativeHTTP, url: URL, account: String) { self.cache = cache; self.http = http; self.url = url; namespace = account }
+    func account() -> String { namespace }
+    func count() -> Int { requests }
+    func audio(track: NativeTrack, quality: String, progress: @escaping @Sendable (Int64,Int64?) -> Void) async throws -> (URL,Bool) {
+        if let file = try await cache.file(account:namespace,key:track.id+":"+quality,kind:"audio") { return (file,true) }
+        requests += 1
+        let response = try await http.send(URLRequest(url:url),limit:NativeCache.maximumTrack,download:true,progress:progress)
+        let file = try XCTUnwrap(response.file)
+        defer { try? FileManager.default.removeItem(at:file) }
+        try Task.checkCancellation()
+        return (try await cache.adopt(file,account:namespace,key:track.id+":"+quality),false)
+    }
+}
+private final class PlaybackEvents: @unchecked Sendable {
+    private let lock = NSLock(); private var values: [NativePlaybackState] = []
+    func append(_ value: NativePlaybackState) { lock.lock(); values.append(value); lock.unlock() }
+    func read() -> [NativePlaybackState] { lock.lock(); defer { lock.unlock() }; return values }
+}
+final class NativeBackgroundTests: XCTestCase {
+    func waitFor(_ player: NativePlayer, condition: (NativePlaybackState) -> Bool) async throws -> NativePlaybackState {
+        for _ in 0..<200 { let state = await player.snapshot(); if condition(state) { return state }; try await Task.sleep(nanoseconds:25_000_000) }
+        XCTFail("Hidden native queue failed to advance"); throw NativeError.audioUnavailable
+    }
+    func testHiddenQueueContinuesThroughThreeTracksIncludingRealUncachedDownloads() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); defer { try? FileManager.default.removeItem(at:folder) }
+        let file = try XCTUnwrap(Bundle.module.url(forResource:"tone",withExtension:"mp3",subdirectory:"Fixtures")), server = try AudioFixtureServer(file:file)
+        let cache = try NativeCache(root:folder.appendingPathComponent("cache")), http = try NativeHTTP(staging:folder.appendingPathComponent("transfers"))
+        defer { http.shutdown(); withExtendedLifetime(server) {} }
+        let account = NativeCache.account(origin:"fixture",namespace:"background")
+        let temporary = folder.appendingPathComponent("first.part"); try FileManager.default.copyItem(at:file,to:temporary)
+        _ = try await cache.adopt(temporary,account:account,key:"one:original")
+        let source = DownloadingAudioSource(cache:cache,http:http,url:server.url,account:account)
+        let player = NativePlayer(proxy:source,cache:cache,persistence:folder.appendingPathComponent("state"),makeDriver:{NativeAudioDriver(offline:true)})
+        await player.activateAccount(); let ui = PlaybackEvents(), system = PlaybackEvents()
+        await player.setListener { ui.append($0) }; await player.setSystemListener { system.append($0) }; await player.setVisible(false)
+        try await player.loadQueue(["one","two","three"].map { NativeTrack(id:$0,title:$0) },index:0,quality:"original")
+        for index in 0..<3 {
+            let state = try await waitFor(player) { $0.status == "playing" && $0.index == index }
+            let samples = try await player.renderSamplesForTesting(Int(state.duration * state.delivered!.sampleRate) + 16384)
+            XCTAssertGreaterThan(samples.map { abs($0) }.max() ?? 0,0.01)
+            let count = await player.sourceCountForTesting(); XCTAssertEqual(count,1)
+        }
+        _ = try await waitFor(player) { $0.status == "stopped" }
+        let count = await source.count(); XCTAssertEqual(count,2,"The uncached files must actually download once each")
+        XCTAssertTrue(ui.read().isEmpty,"Hidden native playback must not require WebView events")
+        XCTAssertEqual(Set(system.read().filter { $0.status == "playing" }.map(\.index)),Set([0,1,2]))
+        await player.setVisible(true); XCTAssertFalse(ui.read().isEmpty); await player.stop()
+    }
+}
+#endif
+
+extension NativePlayerTests {
+    func testInterruptionsOnlyResumeWhenSystemAllowsAndUserHasNotPaused() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); defer { try? FileManager.default.removeItem(at:folder) }
+        let (cache,http,proxy,account) = try await setup(folder); defer { http.shutdown() }
+        try await add("one",suffix:"flac",folder:folder,cache:cache,account:account)
+        let player = NativePlayer(proxy:proxy,cache:cache,persistence:folder.appendingPathComponent("state"),makeDriver:{NativeAudioDriver(offline:true)})
+        await player.activateAccount(); try await player.loadQueue([NativeTrack(id:"one",title:"One")],index:0,quality:"original")
+        _ = try await waitFor(player) { $0.status == "playing" }
+        await player.interruptionBegan(); var value = await player.snapshot(); XCTAssertEqual(value.status,"paused")
+        try await player.interruptionEnded(shouldResume:false); value = await player.snapshot(); XCTAssertEqual(value.status,"paused")
+        try await player.play(); await player.interruptionBegan(); try await player.interruptionEnded(shouldResume:true)
+        value = await player.snapshot(); XCTAssertEqual(value.status,"playing")
+        await player.interruptionBegan(); await player.pause(); try await player.interruptionEnded(shouldResume:true)
+        value = await player.snapshot(); XCTAssertEqual(value.status,"paused")
+        try await player.play(); await player.interruptionBegan(); await player.stop(); try await player.interruptionEnded(shouldResume:true)
+        value = await player.snapshot(); XCTAssertEqual(value.status,"stopped")
+        var audio = NativeAudioSettings(); audio.speed = 0.8; audio.eqEnabled = true; audio.gains[0] = 6; audio.preamp = -6
+        try await player.applyPreferences(volume:0.6,quality:"original",audio:audio,revision:10)
+        try await player.applyPreferences(volume:0.1,quality:"original",revision:9)
+        value = await player.snapshot(); XCTAssertEqual(value.audio,audio); XCTAssertEqual(value.volume,0.6,accuracy:0.001)
+        await player.stop()
+    }
+}

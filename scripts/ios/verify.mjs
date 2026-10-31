@@ -49,8 +49,12 @@ assert.ok(
 assert.ok(!(await read('ios/App/App/Base.lproj/LaunchScreen.storyboard')).includes('imageView'));
 assert.ok(
   !(await read('ios/App/App/Info.plist')).match(
-    /NSAllowsArbitraryLoads|UIBackgroundModes|VPN|NSMicrophoneUsageDescription/,
+    /NSAllowsArbitraryLoads|VPN|NSMicrophoneUsageDescription/,
   ),
+);
+assert.match(
+  await read('ios/App/App/Info.plist'),
+  /<key>UIBackgroundModes<\/key>\s*<array><string>audio<\/string><\/array>/,
 );
 const plugin = await read('ios/App/App/RubixShellPlugin.swift');
 for (const method of [

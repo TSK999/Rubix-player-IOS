@@ -36,7 +36,8 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         CAPPluginMethod(name: "playback", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "playbackState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setVisible", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "cacheUsage", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "cacheUsage", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "equalizerResponse", returnType: CAPPluginReturnPromise)
     ]
     private let work = DispatchQueue(label: "com.rubix.player.settings")
     private var observers: [NSObjectProtocol] = []
@@ -63,31 +64,17 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
                 Task { if let services = try? RubixNative.services.get() { await services.player.setVisible(active) } }
             })
         }
-        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            Task { if let services = try? RubixNative.services.get() { await services.player.pause(); await services.player.setVisible(false) } }
-        })
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
-            if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
-                Task { if let services = try? RubixNative.services.get() { await services.player.pause() } }
-            }
-        })
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
-            if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-                Task { if let services = try? RubixNative.services.get() { await services.player.pause() } }
-            }
-        })
-        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
-            Task { if let services = try? RubixNative.services.get() { await services.player.invalidateAudioOutput() } }
-        })
+        Task { @MainActor in if let services = try? RubixNative.services.get() { services.enableSystemMedia() } }
+
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     @objc func bootstrap(_ call: CAPPluginCall) {
         work.async {
             do {
                 let state = try RubixSettings.store().load(), info = Bundle.main.infoDictionary ?? [:]
-                call.resolve(["schemaVersion": 2, "preferences": state.preferences, "endpoint": state.endpoint,
+                call.resolve(["schemaVersion": 3, "preferences": state.preferences, "endpoint": state.endpoint,
                               "recoveredPreferences": state.recovered,
-                              "capabilities": ["milestone": 2, "nativePlayback": true, "networking": true, "backgroundPlayback": false, "effects": false, "playbackMode": "download-before-playback"],
+                              "capabilities": ["milestone": 3, "nativePlayback": true, "networking": true, "backgroundPlayback": true, "effects": true, "playbackMode": "download-before-playback"],
                               "info": ["name": info["CFBundleDisplayName"] as? String ?? "Rubix Player",
                                        "version": info["CFBundleShortVersionString"] as? String ?? "unknown",
                                        "build": info["CFBundleVersion"] as? String ?? "unknown",
@@ -101,12 +88,17 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         }
         work.async {
             do {
+                let audio = try self.decodeAudio(preferences)
                 try RubixSettings.store().save(preferences: preferences, appearance: appearance)
                 let revision = DispatchTime.now().uptimeNanoseconds
-                Task { if let services = try? RubixNative.services.get() { try? await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", revision: revision) } }
-                DispatchQueue.main.async { [weak self] in
-                    (self?.bridge?.viewController as? RubixViewController)?.applyAppearance(appearance)
-                    call.resolve()
+                Task {
+                    do {
+                        let services = try RubixNative.services.get()
+                        try await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", audio: audio, revision: revision)
+                        DispatchQueue.main.async { [weak self] in
+                            (self?.bridge?.viewController as? RubixViewController)?.applyAppearance(appearance); call.resolve()
+                        }
+                    } catch { call.reject("Audio settings could not be applied. Try again.") }
                 }
             } catch { call.reject("Cannot save native settings. No credentials are accepted in settings files.") }
         }
@@ -130,9 +122,20 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     private func sessionResult(_ services: NativeServices) async throws -> [String: Any] {
         ["session": try bridgeObject(await services.proxy.state()), "playback": try bridgeObject(await services.player.snapshot())]
     }
+    private func decodeAudio(_ preferences: [String:Any]) throws -> NativeAudioSettings {
+        guard let value = preferences["audio"] as? [String:Any] else { return NativeAudioSettings() }
+        let audio = try JSONDecoder().decode(NativeAudioSettings.self, from: JSONSerialization.data(withJSONObject:value))
+        try audio.validate(); return audio
+    }
+    @objc func equalizerResponse(_ call: CAPPluginCall) {
+        run(call) { services in
+            if let response = await services.player.equalizerResponse() { return ["response": try bridgeObject(response)] }
+            return ["response": NSNull()]
+        }
+    }
     private func applyPreferences(_ services: NativeServices) async throws {
         let revision = DispatchTime.now().uptimeNanoseconds, preferences = try RubixSettings.store().load().preferences
-        try await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", revision: revision)
+        try await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", audio: try decodeAudio(preferences), revision: revision)
     }
     @objc func restoreSession(_ call: CAPPluginCall) {
         run(call) { services in _ = try await services.proxy.restore(); await services.player.activateAccount(); try await self.applyPreferences(services); return try await self.sessionResult(services) }
