@@ -1,0 +1,53 @@
+html[data-platform='ios'],
+html[data-platform='ios'] body {
+  margin: 0;
+  background: var(--rubix-bg, #191919);
+}
+[data-platform='ios'] .startup-screen {
+  --startup-logo-size: min(32vh, 20vw, 350px);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+[data-platform='ios'] .startup-brand {
+  gap: min(2.2vh, 2vw, 24px);
+  max-width: calc(100vw - 32px);
+}
+[data-platform='ios'] .startup-wordmark {
+  font-size: min(15.6vh, 8vw, 168px);
+}
+.ios-shell {
+  background: var(--rubix-bg);
+  color: var(--rubix-text);
+}
+.ios-shell .mobile-content {
+  padding-bottom: 24px;
+}
+.ios-shell .mobile-nav button {
+  min-height: 56px;
+}
+.ios-connection-form {
+  display: grid;
+  gap: 12px;
+}
+.ios-connection-form label {
+  display: grid;
+  gap: 8px;
+}
+.ios-connection-form input {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  min-height: 44px;
+}
+.ios-build-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+}
+.ios-build-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ios-shell .settings-actions button {
+  min-height: 44px;
+}

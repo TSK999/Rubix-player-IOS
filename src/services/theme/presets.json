@@ -1,0 +1,66 @@
+[
+  {
+    "id": "amber",
+    "name": "Rubix Amber",
+    "colors": {
+      "background": "#191919",
+      "sidebar": "#202020",
+      "surface": "#262626",
+      "border": "#363636",
+      "accent": "#F0A63C",
+      "hover": "#303030",
+      "text": "#F2F0EC",
+      "textMuted": "#A7A39D",
+      "progress": "#F0A63C",
+      "visualizer": "#F0A63C"
+    }
+  },
+  {
+    "id": "graphite",
+    "name": "Graphite",
+    "colors": {
+      "background": "#191B1D",
+      "sidebar": "#202225",
+      "surface": "#292C30",
+      "border": "#3D4248",
+      "accent": "#C4CBD2",
+      "hover": "#34383D",
+      "text": "#F1F3F5",
+      "textMuted": "#AFB7C0",
+      "progress": "#C4CBD2",
+      "visualizer": "#C4CBD2"
+    }
+  },
+  {
+    "id": "midnight",
+    "name": "Midnight",
+    "colors": {
+      "background": "#111820",
+      "sidebar": "#18212B",
+      "surface": "#202C39",
+      "border": "#34465B",
+      "accent": "#8BB4D9",
+      "hover": "#2A394A",
+      "text": "#ECF1F7",
+      "textMuted": "#ACBDD0",
+      "progress": "#8BB4D9",
+      "visualizer": "#8BB4D9"
+    }
+  },
+  {
+    "id": "forest",
+    "name": "Forest",
+    "colors": {
+      "background": "#141B17",
+      "sidebar": "#1B251F",
+      "surface": "#26312A",
+      "border": "#3D4A40",
+      "accent": "#9CBD91",
+      "hover": "#324035",
+      "text": "#EFF2EB",
+      "textMuted": "#B2BEB0",
+      "progress": "#9CBD91",
+      "visualizer": "#9CBD91"
+    }
+  }
+]

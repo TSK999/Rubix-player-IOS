@@ -1,0 +1,12 @@
+{
+  "project": "ios/App/App.xcodeproj",
+  "scheme": "App",
+  "target": "App",
+  "deploymentTarget": "15.0",
+  "capacitor": "8.5.3",
+  "capacitorRevision": "4c7f346d16196e21fbe23d4a7a6fc7af62af6742",
+  "xcode": "26.2",
+  "developerDir": "/Applications/Xcode_26.2.app/Contents/Developer",
+  "runner": "macos-15",
+  "bundleIdentifier": "com.rubix.player"
+}
