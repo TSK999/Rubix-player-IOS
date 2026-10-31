@@ -1,17 +1,17 @@
 # Rubix Player
 
-## Native iPhone target — milestone 1
+## Native iPhone target — milestone 2
 
-The separate Capacitor/Swift target bundles the existing mobile navigation,
-themes, genuine startup animation and native settings. It opens offline and
-includes a manual macOS workflow for an unsigned physical-device IPA.
-Native sign-in, audio and background playback remain later milestones;
-the installation build labels those limits explicitly.
+The Capacitor/Swift target reuses the existing library screens, themes, startup
+and settings. Native URLSession signs in through the existing private proxy;
+one AVAudioEngine owns foreground playback and the queue. Tracks download fully
+into a bounded temporary cache before playing. Background/system controls and
+native effects belong to later milestones.
 
-Read [Windows-to-iOS build instructions](docs/IOS_BUILD_WINDOWS.md),
-[signing](docs/IOS_SIGNING.md), [architecture](docs/IOS_AUDIO_ARCHITECTURE.md)
-and [actual test status](docs/IOS_TESTING.md). No IPA has been compiled in the
-Linux implementation environment. Windows and web targets remain available.
+Read [build instructions](docs/IOS_BUILD_WINDOWS.md), [signing](docs/IOS_SIGNING.md),
+[architecture](docs/IOS_AUDIO_ARCHITECTURE.md) and [test status](docs/IOS_TESTING.md).
+The macOS workflow compiles and validates the unsigned device IPA. Signing and
+private-server/iPhone checks remain manual. Windows and web remain separate targets.
 
 ```powershell
 npm.cmd ci

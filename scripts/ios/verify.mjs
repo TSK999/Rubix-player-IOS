@@ -52,6 +52,20 @@ assert.ok(
     /NSAllowsArbitraryLoads|UIBackgroundModes|VPN|NSMicrophoneUsageDescription/,
   ),
 );
+const plugin = await read('ios/App/App/RubixShellPlugin.swift');
+for (const method of [
+  'restoreSession',
+  'login',
+  'logout',
+  'metadata',
+  'artwork',
+  'playback',
+  'playbackState',
+])
+  assert.ok(plugin.includes(`name: "${method}"`), `Missing native ${method} bridge`);
+const driver = await read('ios/RubixShellCore/Sources/RubixShellCore/NativeAudioDriver.swift');
+assert.equal((driver.match(/AVAudioPlayerNode\(\)/g) ?? []).length, 1);
+assert.ok(driver.includes('AVAudioEngine()') && driver.includes('scheduleSegment'));
 const icon = 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png';
 assert.equal(await hash(icon), await hash('src-tauri/icons/ios/AppIcon-512@2x.png'));
 const defaults = await json(

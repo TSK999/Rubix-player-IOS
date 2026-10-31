@@ -32,7 +32,7 @@ function Section({
   const navigate = useApp((state) => state.navigate);
   if (!albums.length) return null;
   return (
-    <section className="library-section">
+    <section className="library-section" aria-label={title}>
       <div className="section-heading">
         <h2>{title}</h2>
         <button className="quiet-button" onClick={() => navigate({ page })}>

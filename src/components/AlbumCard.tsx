@@ -9,7 +9,6 @@ import {
   MoreHorizontal,
   Download,
 } from 'lucide-react';
-import { downloadTrack } from '../platforms/web/downloads';
 import type { Album } from '../types/music';
 import { useApp, messageOf } from '../stores/app';
 import { useDialogs } from '../stores/dialogs';
@@ -82,7 +81,7 @@ export function AlbumCard({ album, compact = false }: { album: Album; compact?: 
           {album.artist || 'Unknown artist'}
         </button>
       </div>
-      {import.meta.env.VITE_PLATFORM === 'web' && (
+      {(import.meta.env.VITE_PLATFORM === 'web' || import.meta.env.VITE_PLATFORM === 'ios') && (
         <IconButton
           className="album-more"
           label={`More options for ${album.name}`}
@@ -111,6 +110,7 @@ export function AlbumCard({ album, compact = false }: { album: Album; compact?: 
                     label: 'Download album',
                     icon: <Download size={15} />,
                     action: async () => {
+                      const { downloadTrack } = await import('../platforms/web/downloads');
                       for (const track of await tracks()) await downloadTrack(track);
                       useApp.getState().notify('Album downloaded.');
                     },

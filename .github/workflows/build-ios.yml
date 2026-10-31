@@ -101,7 +101,7 @@ jobs:
       - run: npm ci
       - run: npm run ios:sync
       - run: npm run ios:verify
-      - name: Test native settings, compile device application and validate unsigned IPA
+      - name: Test native transport and audio, compile device application and validate unsigned IPA
         run: python3 scripts/ios/build-device.py
       - name: Upload validated device artifact and build report
         uses: actions/upload-artifact@v4

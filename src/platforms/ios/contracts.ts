@@ -1,19 +1,73 @@
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { Preferences, Snapshot } from '../../types/app';
 import type { LaunchTheme } from '../../services/theme/resolve';
-
+import type { PlaybackState } from '../../stores/playback';
+import type { Track } from '../../types/music';
 export interface IOSAppInfo {
   name: string;
   version: string;
   build: string;
   bundleIdentifier: string;
 }
+export interface IOSSession {
+  sequence: number;
+  status: 'signed-out' | 'authenticated' | 'offline';
+  username?: string;
+  namespace?: string;
+  message?: string;
+}
+export interface IOSPlaybackState extends PlaybackState {
+  sequence: number;
+  downloadBytes: number;
+  downloadTotal?: number | null;
+  fromCache: boolean;
+  delivered?: {
+    codec: string;
+    sampleRate: number;
+    channels: number;
+    bitDepth?: number;
+    duration: number;
+  } | null;
+}
+export interface IOSPlaybackPosition {
+  sequence: number;
+  entryKey?: string | null;
+  time: number;
+  duration: number;
+  status: PlaybackState['status'];
+  downloadBytes: number;
+  downloadTotal?: number | null;
+}
+export interface IOSSessionResult {
+  session: IOSSession;
+  playback: IOSPlaybackState;
+}
+export type IOSPlaybackCommand =
+  | { command: 'loadQueue'; tracks: Track[]; index: number; quality: Preferences['streamQuality'] }
+  | { command: 'enqueue'; tracks: Track[]; next: boolean }
+  | { command: 'play' | 'pause' | 'stop' | 'next' | 'previous' }
+  | { command: 'seek'; time: number }
+  | { command: 'select'; index: number; autoplay: boolean }
+  | { command: 'volume'; volume: number }
+  | { command: 'quality'; quality: Preferences['streamQuality'] }
+  | { command: 'shuffle'; shuffle: boolean }
+  | { command: 'repeat'; repeat: PlaybackState['repeat'] }
+  | { command: 'remove'; key: string }
+  | { command: 'move'; key: string; direction: -1 | 1 }
+  | { command: 'clear'; upcomingOnly: boolean; exceptCurrent?: boolean };
 export interface IOSBootstrap {
-  schemaVersion: 1;
+  schemaVersion: 2;
   preferences?: unknown;
   endpoint: string;
   info: IOSAppInfo;
-  capabilities: { milestone: 1; nativePlayback: false; networking: false };
+  capabilities: {
+    milestone: 2;
+    nativePlayback: true;
+    networking: true;
+    backgroundPlayback: false;
+    effects: false;
+    playbackMode: 'download-before-playback';
+  };
   recoveredPreferences: boolean;
 }
 export interface RubixShellBridge {
@@ -25,9 +79,31 @@ export interface RubixShellBridge {
     name: 'Rubix-Theme.json' | 'Rubix-Settings.json';
     data: unknown;
   }): Promise<{ saved: boolean }>;
+  restoreSession(): Promise<IOSSessionResult>;
+  sessionState(): Promise<IOSSession>;
+  login(value: { username: string; password: string }): Promise<IOSSessionResult>;
+  logout(): Promise<IOSSessionResult>;
+  metadata(value: { endpoint: string; params: string[][] }): Promise<{ json: string }>;
+  artwork(value: { id: string; size: number }): Promise<{ path: string }>;
+  playback(value: IOSPlaybackCommand): Promise<IOSPlaybackState>;
+  playbackState(): Promise<IOSPlaybackState>;
+  setVisible(value: { visible: boolean }): Promise<void>;
+  cacheUsage(): Promise<{ bytes: number; limit: number }>;
   addListener(
     event: 'appStateChange',
     callback: (state: { active: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'playbackState',
+    callback: (state: IOSPlaybackState) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'playbackPosition',
+    callback: (state: IOSPlaybackPosition) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'sessionState',
+    callback: (state: IOSSession) => void,
   ): Promise<PluginListenerHandle>;
 }
 export interface IOSState {

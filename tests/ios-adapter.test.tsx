@@ -2,6 +2,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createIOSAdapter, validateIOSEndpoint } from '../src/platforms/ios/adapter';
+import { iosBridge, iosBootstrap } from './ios-fixtures';
 import type { IOSBootstrap, RubixShellBridge } from '../src/platforms/ios/contracts';
 import { webDefaults } from '../src/platforms/preferences';
 import { resolveLaunchTheme } from '../src/services/theme/resolve';
@@ -13,24 +14,10 @@ const info = {
   build: '42',
   bundleIdentifier: 'com.rubix.player',
 };
-const result = (): IOSBootstrap => ({
-  schemaVersion: 1,
-  preferences: webDefaults(),
-  endpoint: '',
-  info,
-  capabilities: { milestone: 1, nativePlayback: false, networking: false },
-  recoveredPreferences: false,
-});
+const result = iosBootstrap;
 let bridge: RubixShellBridge;
 beforeEach(() => {
-  bridge = {
-    bootstrap: vi.fn().mockResolvedValue(result()),
-    savePreferences: vi.fn().mockResolvedValue(undefined),
-    saveEndpoint: vi.fn().mockResolvedValue(undefined),
-    importDocument: vi.fn().mockResolvedValue({ data: null }),
-    exportDocument: vi.fn().mockResolvedValue({ saved: true }),
-    addListener: vi.fn(),
-  };
+  bridge = iosBridge();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,17 +44,17 @@ it('returns actual native build information and an honest disconnected snapshot'
 it('rejects incompatible native bridges and reports native errors', async () => {
   vi.mocked(bridge.bootstrap).mockResolvedValueOnce({
     ...result(),
-    schemaVersion: 2,
+    schemaVersion: 1,
   } as unknown as IOSBootstrap);
   const adapter = createIOSAdapter(bridge, () => true);
   await expect(adapter.read()).rejects.toThrow('incompatible');
   vi.mocked(bridge.bootstrap).mockRejectedValueOnce(Error('Native settings are unavailable.'));
   await expect(adapter.read()).rejects.toThrow('Native settings are unavailable');
 });
-it('does not pretend playback, login, or library commands work in the shell', async () => {
+it('rejects unsupported desktop and file editing operations explicitly', async () => {
   const adapter = createIOSAdapter(bridge, () => true);
-  for (const command of ['api_call', 'connect_server', 'play', 'download', 'export_metadata'])
-    await expect(adapter.command(command)).rejects.toThrow('not included');
+  for (const command of ['play', 'download', 'export_metadata', 'set_fullscreen'])
+    await expect(adapter.command(command)).rejects.toThrow('unavailable on iOS');
   expect(bridge.bootstrap).not.toHaveBeenCalled();
 });
 it('validates the existing private HTTPS origin without accepting device loopback or credentials', () => {
@@ -203,4 +190,26 @@ it.each([
     vi.useRealTimers();
     delete window.__RUBIX_STARTUP__;
   }
+});
+
+it('routes authenticated library calls through native transport without browser fetch', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  vi.mocked(bridge.metadata).mockResolvedValueOnce({
+    json: JSON.stringify({ album: { id: 'one', name: 'Actual native result' } }),
+  });
+  const value = await createIOSAdapter(bridge, () => true).command('api_call', {
+    endpoint: 'getAlbum',
+    params: [['id', 'one']],
+  });
+  expect(value).toEqual({ album: { id: 'one', name: 'Actual native result' } });
+  expect(bridge.metadata).toHaveBeenCalledWith({ endpoint: 'getAlbum', params: [['id', 'one']] });
+  expect(fetch).not.toHaveBeenCalled();
+});
+it('sends sign-in credentials only to the native login operation', async () => {
+  const adapter = createIOSAdapter(bridge, () => true);
+  await adapter.login('listener', 'fixture-only');
+  expect(bridge.login).toHaveBeenCalledWith({ username: 'listener', password: 'fixture-only' });
+  expect(bridge.savePreferences).not.toHaveBeenCalled();
+  expect(bridge.saveEndpoint).not.toHaveBeenCalled();
 });

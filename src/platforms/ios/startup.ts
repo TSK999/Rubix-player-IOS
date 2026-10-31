@@ -1,14 +1,11 @@
-import { create } from 'zustand';
 import { useApp, messageOf } from '../../stores/app';
 import { useStartup } from '../../startup/state';
 import { assetsReady, deadline } from '../../startup/tasks';
 import { iosAdapter } from './adapter';
-import type { IOSAppInfo } from './contracts';
-
-export const useIOSShell = create<{ endpoint: string; info: IOSAppInfo | null }>(() => ({
-  endpoint: '',
-  info: null,
-}));
+import { useIOSShell } from './state';
+import { applySessionResult, applyNativeSession, installIOSMedia } from './session';
+import { library, queryClient } from '../../services/navidrome/api';
+export { useIOSShell } from './state';
 let run: Promise<void> | undefined;
 let running = false;
 async function initialize() {
@@ -28,10 +25,79 @@ async function initialize() {
       controller.signal,
     );
     if (controller.signal.aborted) return;
-    useApp.getState().applySnapshot(state.snapshot);
+    useApp.getState().applySnapshot(state.snapshot, true);
     useIOSShell.setState({ endpoint: state.endpoint, info: state.info });
+    installIOSMedia();
+    if (state.endpoint) {
+      useStartup.setState({ phase: 'connecting' });
+      let result;
+      try {
+        result = await deadline(
+          iosAdapter.restore(),
+          15000,
+          'Cannot reach the server. Check Tailscale and try again.',
+          controller.signal,
+        );
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        useApp.setState({ booting: false });
+        useStartup.setState({
+          phase: 'connection-unavailable',
+          complete: true,
+          detail: messageOf(error),
+        });
+        return;
+      }
+      if (controller.signal.aborted) return;
+      applySessionResult(result);
+      if (result.session.status === 'authenticated') {
+        useStartup.setState({ phase: 'library' });
+        try {
+          await deadline(
+            queryClient.fetchQuery({
+              queryKey: ['albums', 'home-newest'],
+              queryFn: () => library.albums('newest', 0, 6),
+              retry: false,
+            }),
+            14000,
+            'Music library unavailable. Retry from the library.',
+            controller.signal,
+          );
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          useApp.setState({ booting: false });
+          useStartup.setState({
+            phase: 'library-unavailable',
+            complete: true,
+            detail: messageOf(error),
+          });
+          return;
+        }
+      }
+      const latest = await deadline(
+        iosAdapter.session(),
+        2000,
+        'Native connection status is unavailable. Retry startup.',
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      applyNativeSession(latest);
+      useApp.setState({ booting: false });
+      useStartup.setState({
+        phase:
+          latest.status === 'authenticated'
+            ? 'ready'
+            : latest.status === 'offline'
+              ? 'connection-unavailable'
+              : 'no-server',
+        complete: true,
+        detail: latest.message ?? null,
+      });
+      return;
+    }
+    useApp.setState({ booting: false });
     useStartup.setState({
-      phase: 'shell-ready',
+      phase: 'no-server',
       complete: true,
       detail: state.recoveredPreferences
         ? 'Unavailable saved settings were replaced with defaults.'

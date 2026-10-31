@@ -1,8 +1,10 @@
-# Rubix Player iOS — milestone 1
+# Rubix Player iOS — milestone 2
 
-This target bundles Rubix's mobile navigation, themes, startup and settings in a Capacitor WKWebView. The Swift bridge stores ordinary settings, imports/exports JSON documents and supplies the first controllable view's saved colors. It is an installation build: native sign-in, library networking, playback, queue, downloads and background audio are not implemented yet. Their controls are not simulated.
-
-**Local implementation handoff status: IPA NOT BUILT.** The implementation environment is Linux, without Xcode or a macOS runner. Swift compilation, signing, installation and iPhone testing remain unverified. A successful frontend build is not a device build. See `IOS_TESTING.md` for actual results.
+The bundled native target now implements private-proxy sign-in, library/artwork
+transport and foreground native playback. Each track downloads fully before Play.
+One native service owns the queue. Background/system playback and effects remain
+later milestones. The latest successful Actions report is authoritative for this
+revision's compile/test/IPA result. Signing and phone/server tests remain manual.
 
 ## Baseline and targets
 
@@ -12,7 +14,7 @@ This target bundles Rubix's mobile navigation, themes, startup and settings in a
 | ------- | ------------------------------------------------------ | ----------------------------------- |
 | Windows | `src/App.tsx`, `npm.cmd run desktop:build`             | Existing Tauri/Rust                 |
 | Web     | `src/mobile/MobileApp.tsx`, `npm.cmd run web:build`    | Existing Node proxy                 |
-| iOS M1  | `src/platforms/ios/IOSApp.tsx`, `npm.cmd run ios:sync` | Native `RubixShell` settings bridge |
+| iOS M2  | `src/platforms/ios/IOSApp.tsx`, `npm.cmd run ios:sync` | Native settings, URLSession and audio bridge |
 
 `VITE_PLATFORM=ios` is selected by the dedicated Vite configuration. iOS commands cannot fall through to the browser or Tauri adapter. The iOS entry does not import the browser playback engine. Desktop/web remain separate builds.
 
@@ -60,7 +62,7 @@ Commit the **contents of rubix-player as the private repository root**, includin
 
 In that repository's **Actions**, select **iOS unsigned device build**, choose **Run workflow**, and enter the source branch, tag or commit in `ref`. The workflow must exist on the default branch for the manual trigger to appear. The project is being published to https://github.com/TSK999/Rubix-player-IOS. The latest Actions run and its build report are authoritative for remote compilation and artifact status. An explicit push to the dedicated `build/ios-unsigned` branch also requests this workflow, supporting GitHub clients without a dispatch action. Ordinary main-branch commits remain manual.
 
-The first job runs the shared frontend checks, Rust core suite, web server suite, all desktop Playwright regressions, iOS preparation/isolation checks and validator tests. The macOS job checks out the exact tested commit, repeats locked iOS preparation, runs the native Swift preferences tests, resolves pinned packages, then builds Release with the physical-device SDK and `generic/platform=iOS` destination. Signing is disabled; no Apple credentials are needed.
+The first job runs the shared frontend checks, Rust core suite, web server suite, all desktop Playwright regressions, iOS preparation/isolation checks and validator tests. The macOS job checks out the exact tested commit, repeats locked iOS preparation, runs the native Swift settings, transport, decoder and queue tests, resolves pinned packages, then builds Release with the physical-device SDK and `generic/platform=iOS` destination. Signing is disabled; no Apple credentials are needed.
 
 After a successful run, download the artifact named `RubixPlayer-iOS-unsigned-<run-number>`. Its expected contents are:
 
@@ -71,14 +73,14 @@ build-report.json
 reports/
 ```
 
-These are workflow output patterns, **not existing artifacts from this implementation session**. On the runner they are written beneath `ios-build/`. The complete application is copied into `Payload/<actual-product>.app`; `ditto` preserves bundle resources, frameworks and executable permissions. Validation checks the main binary and embedded frameworks for physical iOS Mach-O platform 2, not just arm64, checks identity/version/deployment target, bundled assets and permissions, and rejects embedded provisioning profiles. The report contains the actual SHA-256, source commit, product, toolchain and test results only after validation succeeds.
+These are output patterns; use the exact successful Actions artifact. On the runner they are written beneath `ios-build/`. The complete application is copied into `Payload/<actual-product>.app`; `ditto` preserves bundle resources, frameworks and executable permissions. Validation checks the main binary and embedded frameworks for physical iOS Mach-O platform 2, not just arm64, checks identity/version/deployment target, bundled assets and permissions, and rejects embedded provisioning profiles. The report contains the actual SHA-256, source commit, product, toolchain and test results only after validation succeeds.
 
 Extract the downloaded Actions artifact ZIP on Windows; pass the **inner IPA** to your signing workflow. See `IOS_SIGNING.md`. GitHub private-repository jobs consume included allowances and can incur compute/storage charges; artifacts are retained for seven days. See [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
 ## Services and startup
 
-No Windows service, port, DNS, Tailscale or VPN configuration is changed. AdGuard remains on 80, Navidrome on 4533 and Rubix's Node server on 3000, with existing private HTTPS access on 8443. Enter the existing `https://<machine>.<tailnet>.ts.net:8443` origin in iOS Settings. M1 validates/saves the address but does not claim connectivity. `127.0.0.1` would mean the iPhone and is rejected.
+No Windows service, port, DNS, Tailscale or VPN configuration is changed. AdGuard remains on 80, Navidrome on 4533 and Rubix's Node server on 3000, with existing private HTTPS access on 8443. Enter the existing `https://<machine>.<tailnet>.ts.net:8443` origin in iOS Settings. Sign in with the existing Navidrome username/password. Native session secrets use Keychain, separately from ordinary preferences. `127.0.0.1` would mean the iPhone and is rejected.
 
 The system launch storyboard is static charcoal. The custom controller loads one bounded native preferences record, applies its resolved background to WKWebView and injects settings at document start. The original parser-blocking theme script then colors the existing animated splash before its markup renders. Native and React colors are saved together from the existing theme resolver. Image/GIF settings use their saved color fallback, not animated wallpaper. Custom accents do not replace the background. No saved/invalid record uses the shared default preset.
 
-Only assets/settings operations run at startup; there is no fake connecting/ready status or audio-session activation. The bridge is bounded by eight seconds with a real Retry action. The original entrance completes before dismissal, without adding a fixed five-second delay. OS-controlled launch frames cannot read arbitrary saved theme colors; no claim is made that they can. See [Apple launch-screen guidance](https://developer.apple.com/documentation/xcode/specifying-your-apps-launch-screen).
+Startup loads settings, restores the native session, checks Navidrome and requests the library. The final status follows real native connectivity. The engine is not activated until Play. Settings initialization is bounded by eight seconds with Retry; network operations have separate bounds. The original entrance completes before dismissal, without adding a fixed five-second delay. OS-controlled launch frames cannot read arbitrary saved theme colors; no claim is made that they can. See [Apple launch-screen guidance](https://developer.apple.com/documentation/xcode/specifying-your-apps-launch-screen).

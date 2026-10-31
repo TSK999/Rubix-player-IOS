@@ -39,8 +39,10 @@ export function createIOSAdapter(
     requireIOS();
     const value = await bridge.bootstrap();
     if (
-      value.schemaVersion !== 1 ||
-      value.capabilities?.milestone !== 1 ||
+      value.schemaVersion !== 2 ||
+      value.capabilities?.milestone !== 2 ||
+      !value.capabilities.networking ||
+      !value.capabilities.nativePlayback ||
       !value.info?.bundleIdentifier
     )
       throw Error('The native bridge is incompatible. Install the matching Rubix Player build.');
@@ -67,11 +69,54 @@ export function createIOSAdapter(
       appearance: resolveLaunchTheme(normalized),
     });
   }
+  async function resultSnapshot(result: import('./contracts').IOSSessionResult) {
+    const state = await read();
+    return {
+      ...state.snapshot,
+      connected: result.session.status === 'authenticated',
+      server: result.session.username
+        ? { url: state.endpoint, username: result.session.username }
+        : null,
+      restoreError: result.session.message ?? null,
+    };
+  }
   async function command<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     requireIOS();
     switch (name) {
       case 'bootstrap':
         return (await read()).snapshot as T;
+      case 'connect_server': {
+        const endpoint = validateIOSEndpoint(String(args.url ?? ''));
+        await bridge.saveEndpoint({ endpoint });
+        return (await resultSnapshot(
+          await bridge.login({
+            username: String(args.username ?? ''),
+            password: String(args.password ?? ''),
+          }),
+        )) as T;
+      }
+      case 'reconnect_server':
+        return (await resultSnapshot(await bridge.restoreSession())) as T;
+      case 'disconnect_server':
+        await bridge.logout();
+        return undefined as T;
+      case 'api_call': {
+        if (
+          typeof args.endpoint !== 'string' ||
+          !Array.isArray(args.params) ||
+          !args.params.every(
+            (pair) =>
+              Array.isArray(pair) && pair.length === 2 && pair.every((v) => typeof v === 'string'),
+          )
+        )
+          throw Error('Invalid library request.');
+        return JSON.parse(
+          (await bridge.metadata({ endpoint: args.endpoint, params: args.params as string[][] }))
+            .json,
+        ) as T;
+      }
+      case 'delivery_info':
+        return null as T;
       case 'save_preferences':
         await save(args.preferences as Preferences);
         return undefined as T;
@@ -94,14 +139,34 @@ export function createIOSAdapter(
         ).saved as T;
       }
       default:
-        throw Error(
-          'Server access and native playback are not included in this installation build.',
-        );
+        throw Error('This desktop or file-editing operation is unavailable on iOS.');
     }
   }
   return {
     read,
     save,
+    restore: () => {
+      requireIOS();
+      return bridge.restoreSession();
+    },
+    session: () => {
+      requireIOS();
+      return bridge.sessionState();
+    },
+    login: (username: string, password: string) => {
+      requireIOS();
+      return bridge.login({ username, password });
+    },
+    logout: () => {
+      requireIOS();
+      return bridge.logout();
+    },
+    async artwork(id: string, size: number) {
+      requireIOS();
+      const { path } = await bridge.artwork({ id, size });
+      if (!path.startsWith('file:///')) throw Error('Invalid native artwork file.');
+      return Capacitor.convertFileSrc(path);
+    },
     command,
     async saveEndpoint(value: string) {
       requireIOS();

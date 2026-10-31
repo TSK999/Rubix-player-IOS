@@ -1,6 +1,7 @@
 import { Music2, LoaderCircle, AlertCircle, RefreshCw } from 'lucide-react';
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { coverUrl, useApp } from '../stores/app';
+import { mediaAdapter } from '../platforms/media';
 
 export function IconButton({
   label,
@@ -32,8 +33,24 @@ export function Artwork({
   className?: string;
   eager?: boolean;
 }) {
-  useApp((state) => state.artworkRevision);
-  const src = coverUrl(id, size);
+  const revision = useApp((state) => state.artworkRevision);
+  const server = useApp((state) => state.snapshot?.server?.url);
+  const [nativeCover, setNativeCover] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    setNativeCover(undefined);
+    if (id && mediaAdapter.loadCover)
+      void mediaAdapter
+        .loadCover(id, size)
+        .then((value) => {
+          if (!cancelled) setNativeCover(value);
+        })
+        .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id, size, revision, server]);
+  const src = mediaAdapter.loadCover ? nativeCover : coverUrl(id, size);
   const [failed, setFailed] = useState<string>();
   return (
     <div className={`artwork ${className}`}>

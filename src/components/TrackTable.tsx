@@ -80,7 +80,7 @@ export function TrackTable({
     </button>
   );
   if (!tracks.length) return <Empty title="No tracks" />;
-  if (import.meta.env.VITE_PLATFORM === 'web')
+  if (import.meta.env.VITE_PLATFORM === 'web' || import.meta.env.VITE_PLATFORM === 'ios')
     return (
       <>
         {!short && (

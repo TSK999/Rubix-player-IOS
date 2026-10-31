@@ -2,11 +2,26 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   // Copy only the native target's initial theme script. Web PWA/cache files
   // never enter this build, rather than relying on deleting them afterward.
   publicDir: false,
+  resolve: {
+    alias: [
+      {
+        find: /^.*services\/playback\/engine(?:\.ts)?$/,
+        replacement: fileURLToPath(new URL('./src/platforms/ios/player.ts', import.meta.url)),
+      },
+      {
+        find: /^.*mobile\/MobileTracks(?:\.tsx)?$/,
+        replacement: fileURLToPath(
+          new URL('./src/platforms/ios/NativeTracks.tsx', import.meta.url),
+        ),
+      },
+    ],
+  },
   plugins: [
     react(),
     tailwindcss(),

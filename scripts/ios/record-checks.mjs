@@ -35,7 +35,7 @@ const report = {
     'IPA validator unit tests',
   ],
   windowsPackaging: 'not run in this workflow',
-  nativePlayback: 'not implemented (milestone 1)',
+  nativePlayback: 'foreground native file playback; Apple tests run in device job',
 };
 await writeFile(folder + 'shared-checks.json', JSON.stringify(report, null, 2) + '\n');
 console.log(report);

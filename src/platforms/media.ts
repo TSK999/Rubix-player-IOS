@@ -6,4 +6,5 @@ export const mediaAdapter: {
   cover?: (id: string) => string | undefined;
   quality?: (track: Track) => Preferences['streamQuality'] | undefined;
   processing?: boolean;
+  loadCover?: (id: string, size: number) => Promise<string>;
 } = {};

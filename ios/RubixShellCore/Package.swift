@@ -7,6 +7,6 @@ let package = Package(
     products: [.library(name: "RubixShellCore", targets: ["RubixShellCore"])],
     targets: [
         .target(name: "RubixShellCore", resources: [.process("Resources")]),
-        .testTarget(name: "RubixShellCoreTests", dependencies: ["RubixShellCore"])
+        .testTarget(name: "RubixShellCoreTests", dependencies: ["RubixShellCore"], resources: [.copy("Fixtures")])
     ]
 )

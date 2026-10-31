@@ -1,74 +1,26 @@
 {
   "date": "2026-10-31",
+  "milestone": 2,
   "environment": {
     "os": "Linux",
     "node": "24.22.1",
     "npm": "11.9.0"
   },
-  "milestone": 1,
+  "targetedFrontend": {
+    "passed": 37,
+    "failed": 0
+  },
+  "nativeTests": "19 tests required on the macOS runner; not executable on Linux",
+  "nativePlayback": "foreground, native complete-track download before AVAudioEngine playback",
+  "signing": "not performed",
+  "physicalDevice": "not tested",
+  "privateServer": "not tested",
+  "remoteResults": "The successful exact-revision Actions build-report.json is authoritative for full suites and the device IPA.",
   "frontend": {
-    "status": "passed",
-    "tests": 116,
-    "files": 24,
-    "baselineTestsRetained": 91,
-    "desktopBuild": "passed",
-    "testTypeScript": "passed"
-  },
-  "web": {
+    "passed": 128,
+    "failed": 0,
+    "files": 25,
     "productionBuild": "passed",
-    "serverTests": {
-      "passed": 16,
-      "failed": 0
-    }
-  },
-  "ios": {
-    "frontendBuild": "passed",
-    "capacitorSync": "passed",
-    "assetAndIsolationChecks": "passed",
-    "projectParser": "passed",
-    "xmlAndPlist": "passed",
-    "swiftCompilation": "not run: Swift/Xcode unavailable",
-    "nativePreferencesTests": "not run: Swift unavailable",
-    "deviceIpa": "NOT BUILT",
-    "signing": "not performed",
-    "physicalDevice": "not tested",
-    "nativePlayback": "not implemented (M1 shell only)"
-  },
-  "validatorTests": {
-    "passed": 6,
-    "syntheticHeadersOnly": true
-  },
-  "desktopBrowser": {
-    "discoveredTests": 21,
-    "status": "unverified",
-    "attempted": 1,
-    "passed": 0,
-    "failedToLaunch": 1,
-    "reason": "Chromium exits SIGTRAP before page opens"
-  },
-  "rust": {
-    "status": "not rerun: Cargo unavailable",
-    "baselinePassedUserReported": 30
-  },
-  "windows": {
-    "status": "not rebuilt here",
-    "previousExeNsisMsi": "user-reported success"
-  },
-  "dependencyAudit": {
-    "existingDependencyVersionsChanged": []
-  },
-  "nativeAndBackendBaselineAudit": {
-    "src-tauri": "unchanged",
-    "crates/rubix-core": "unchanged",
-    "server": "unchanged"
-  },
-  "logs": [
-    "ios-regression-check.log",
-    "ios-web-build.log",
-    "ios-web-tests.log",
-    "ios-sync.log",
-    "ios-static-check.log",
-    "ios-e2e-attempt.log",
-    "ios-e2e-list.log"
-  ]
+    "testTypeScript": "passed"
+  }
 }

@@ -51,3 +51,50 @@ html[data-platform='ios'] body {
 .ios-shell .settings-actions button {
   min-height: 44px;
 }
+.ios-main-shell {
+  display: contents;
+}
+.ios-offline-note,
+.ios-download-status {
+  padding: 8px 16px;
+  background: var(--rubix-surface);
+  font-size: 12px;
+  color: var(--rubix-muted);
+}
+.ios-download-status progress {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 6px;
+  accent-color: var(--rubix-accent);
+}
+.ios-shell .mobile-now {
+  background: var(--rubix-bg);
+}
+.ios-queue-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--rubix-bg);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.ios-queue-dialog .queue-panel {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border: none;
+}
+.ios-shell .settings-section select {
+  display: block;
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+}
+.ios-shell .settings-section input[type='range'] {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}

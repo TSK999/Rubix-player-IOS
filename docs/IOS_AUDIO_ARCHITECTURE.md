@@ -1,66 +1,86 @@
-# iOS architecture and implementation boundary
+# Native iOS architecture — milestone 2
 
-Milestone 1 implements the bundled installation shell and ordinary native persistence. **No native audio engine, native authentication, library transport, playback queue, download cache, FFT, system controls or locked playback has been implemented or verified.** Capacitor is WKWebView plus a native bridge; it does not convert React components to SwiftUI.
+The existing React mobile/library UI runs in the bundled Capacitor WKWebView.
+Native URLSession handles sign-in, session restoration, library requests, artwork
+and audio acquisition through the existing private Rubix Node proxy. One native
+AVAudioEngine and AVAudioPlayerNode own foreground playback. This is complete-track
+download before playback, not progressive streaming.
 
-## Inspected existing contracts
+| Component | Responsibility |
+| --- | --- |
+| NativeServices | Application-lifetime HTTP, cache, proxy and player instances |
+| NativeHTTP | Ephemeral URLSession, normal TLS, redirects rejected, bounded JSON and disk downloads, throttled real byte progress and cancellation |
+| NativeProxy | Validated existing Tailscale HTTPS origin, allowlisted metadata operations, exact cookie/Origin/client/CSRF protocol, generation guards against old-account replies |
+| KeychainSessionVault | Host-scoped session/CSRF secrets; after-first-unlock, this-device-only; no saved password |
+| NativeCache | Hashed account-scoped paths, atomic promotion, LRU eviction, pinned playing file; 512 MiB total, 256 MiB track, 8 MiB artwork, 12 MiB metadata |
+| NativeAudioDriver | AVAudioFile decoding, source-frame seeking, native position, actual delivered format and one reused source node |
+| NativePlayer | Actor-owned queue, completion, shuffle/repeat, cancellation, source time, gain and atomic paused session restoration |
+| RubixShellPlugin | Typed schema-2 commands/events; metadata JSON and local artwork paths; no audio bytes/base64/PCM over the bridge |
+| React native facade | Commands and state mirror only; no JS audio source, timer-driven clock or queue advancement |
 
-| Existing file / functions                                                                                 | Dependency and actual behavior                                                         | iOS disposition                                                                 |
-| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `src/main.tsx`                                                                                            | Selects desktop App or mobile web entry                                                | Explicit third iOS entry; no availability heuristic                             |
-| `services/navidrome/api.ts`: `native`, `api`, `connection`, `library`                                     | Query singleton; desktop Tauri commands or web command adapter                         | iOS routes only to typed `iosCommand`; unsupported operations reject            |
-| `platforms/web/adapter.ts`: `webFetch`, `webCommand`, `accountKey`, `offlineSession`                      | Same-origin fetch, cookie + CSRF session, localStorage preferences and offline account | Not imported by the iOS bundle                                                  |
-| `server/index.mjs`: `createServer` / request handler                                                      | Node HTTP proxy; loopback 3000, upstream Navidrome 4533, exact allowed host/origin     | Unchanged; native networking must use these real contracts                      |
-| `server/navidrome.mjs`: `jsonCall`, `requestUrl`, `validateCall`                                          | Authenticated upstream calls and endpoint/parameter allowlists                         | Remain Windows server implementation                                            |
-| `services/playback/engine.ts`: singleton `player`, `initialize`, `ensureProcessing` and transport methods | HTMLAudioElement created on module import; shared Web Audio graph, track/queue state   | Not imported or created in iOS M1                                               |
-| `stores/playback.ts`, `services/playback/queue.ts`                                                        | Browser/desktop reactive playback state, queue transitions and persistence             | Future bridge must display native-owned state, not run another queue            |
-| `platforms/media.ts`: `mediaAdapter`                                                                      | Optional track/cover/delivery routing; desktop loopback vs web media paths             | Shared interface remains; no native media URLs are fabricated                   |
-| `platforms/web/storage.ts`, `downloads.ts`, public service worker                                         | IndexedDB blobs, account namespaces and offline range responses                        | Web-only; no assumed cookie/IndexedDB migration into WKWebView                  |
-| `mobile/MobileApp.tsx`                                                                                    | Touch UI, browser login/player/download initialization and SW registration             | Existing web implementation retained; shared mobile chrome extracted            |
-| `mobile/MobileChrome.tsx`, `mobile/mobile.css`, `mobile/viewport.ts`                                      | Existing header/nav, touch styling, keyboard recovery                                  | Reused by iOS shell                                                             |
-| `components/settings/ThemeSettings.tsx`, theme `resolve.ts`, `themes.ts`, presets                         | Validated preset/custom themes, contrast, launch wallpaper color fallback              | Reused; same pure resolver derives native launch colors                         |
-| `startup/coordinator.ts`                                                                                  | Desktop bootstrap, Tauri events, existing player initialization and cache warm-up      | Desktop flow preserved; state/tasks/presentation extracted without audio import |
-| `src-tauri/src/lib.rs`, credentials/media services and `crates/rubix-core`                                | Keyring, settings/cache and authenticated desktop media bridge                         | Unchanged; not ported into Swift                                                |
+The shared Home, Search, album, artist, playlist, favorites and track screens,
+queue, mini-player and transport controls are reused. Vite aliases select the
+native facade and native track rows. Browser AudioContext/HTML audio, IndexedDB,
+service workers, Tauri and browser authentication cannot enter the compiled iOS
+bundle; the isolation checker still enforces this. Desktop and web engines are
+preserved. No dependency versions or Node/Rust proxy behavior are changed in M2.
 
-The Node server, all Rust source and native desktop configuration match their recorded baseline hashes. No existing npm dependency version was changed; only pinned Capacitor packages and their new dependencies were added. The browser audio regression still checks the documented ten EQ filters plus four crossfade filters, and actual pitch/metadata-export behavior.
+## Existing proxy protocol
 
-## Native shell implementation
+Use `https://<machine>.<tailnet>.ts.net:8443`; loopback would refer to the phone and
+is rejected. No Windows service, port, DNS, AdGuard, Docker, Navidrome or Tailscale
+configuration is changed.
 
-`RubixViewController` registers one `RubixShellPlugin` and injects only ordinary settings/appearance into the top-level bundled `capacitor://rubix.local` document. It installs the user script after Capacitor has installed its content controller, before constructing WKWebView. Both storyboard and scene launch paths use that controller. The original static HTML branding/reveal remains shared; iOS only scales it to fit safe areas.
+Login POSTs username/password with exact configured Origin and X-Rubix-Client: 1.
+The server authenticates upstream and returns a Secure host-only __Host-rubix
+cookie, namespace and CSRF value. Native networking manually sends the cookie;
+mutations additionally send Origin/client/CSRF headers. No browser cookie sharing
+or relaxed backend origin policy is assumed. POST operations are not retried.
+Restore checks both /api/auth/session and the actual Navidrome ping with bounded
+GET retries/timeouts. Library calls use /api/navidrome/<allowlisted-endpoint>;
+stream files use /api/stream/<id>?quality=original, 320, 192 or 128; artwork uses
+/api/cover/<id>?size=.... Source IDs never become caller-provided file paths/URLs.
 
-`contracts.ts` describes the bridge and capabilities. `adapter.ts` requires a genuine native iOS runtime, normalizes existing Preferences, validates the runtime HTTPS origin and routes JSON documents through the native picker/share sheet. `bootstrap` reports actual bundle metadata and explicitly false networking/playback capabilities. Unknown operations return a clear installation-build error.
+Expiry clears native cookie/CSRF but retains the authorized account descriptor
+for offline cached data. Explicit sign-out removes that descriptor and resets
+playback even if server revocation cannot connect. Account changes cancel old
+requests and invalidate old native/JS results. Cached files are isolated by both
+server origin and server namespace. Passwords and session secrets never enter
+ordinary settings or exports. Keychain production code is compiled; tests inject
+a memory vault without requiring real credentials.
 
-`RubixShellCore.PreferencesStore` uses a single atomic JSON record in Application Support/Rubix/native-settings.json. It stores ordinary preference data, derived launch colors and a separately saved server origin. Size is bounded to 256 KiB, root preference fields are allowlisted and secret-bearing keys are rejected recursively. iOS writes use complete file protection until first user authentication, allowing ordinary settings reads after a subsequent lock. A checksum binds the cached colors to the saved preferences so partial/corrupt edits fall back before first paint. Missing/invalid records fall back safely. JSON exports omit the server/session and use existing theme/settings schemas; imports are explicit and validated. Temporary exports are removed when sharing completes. The store is a local Swift package with independent unit tests.
+## Playback and startup
 
-M1 stores no authentication secrets and has no Keychain implementation. Future authentication secrets must use Keychain rather than this record. No browser fetch, SW, HTMLAudioElement, AudioContext, IndexedDB or Tauri invocation enters the compiled iOS JavaScript. CSP also disables web media in this installation target.
+URLSessionDownloadTask writes to disk with byte limits; only completed files
+are atomically adopted. Partial downloads are removed. Real byte progress is
+shown; no percentages are fabricated. Cached audio bytes stay native. This cache
+is opportunistic and OS-evictable, not permanent Downloads.
 
-## Existing backend protocol for milestone 2
+The engine is created on Play, never startup. Track changes/seeks reuse the same
+source node. Completion enqueues actor work rather than stopping a player inside
+the audio callback. Cancellation tokens prevent late playback after pause, skip,
+stop or account changes. Source sample frames determine seek/time/duration.
+Changing stream quality applies on the next file load without relabeling the
+current delivered format. Gain controls the application mixer, not system volume.
 
-The private proxy already permits native requests without cross-site browser headers; a backend relaxation is not justified by inspection alone. A native URLSession must explicitly maintain an origin/account-specific cookie jar and headers. Do not assume WKWebView shares its session.
+Native queue state is bounded to 2,000 tracks / 2 MiB and restored paused without
+autoplay. Full native state events accompany changes; compact source-time and
+progress deltas are throttled and suspended while hidden. Foregrounding reconciles
+the actual native queue rather than restoring stale React state.
 
-| Operation         | Existing protocol                                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Login             | POST `/api/auth/login`, JSON `{username,password}`, exact configured HTTPS `Origin`, `X-Rubix-Client: 1`; real upstream `ping` must succeed |
-| Login result      | `{authenticated, username, namespace, csrf}` and Secure/HttpOnly/SameSite=Strict `__Host-rubix` cookie                                      |
-| Restore           | GET `/api/auth/session` with that native cookie; returns authenticated state or false                                                       |
-| Logout/mutations  | Cookie plus exact Origin, client header and `X-Rubix-CSRF`; POST required                                                                   |
-| Library           | GET `/api/navidrome/<allowlisted-endpoint>` and query pairs; mutations protected POST `{params}`                                            |
-| Audio             | GET/HEAD `/api/stream/<id>?quality=original                                                                                                 | 320 | 192 | 128`; authenticated, redirects rejected |
-| Download/artwork  | `/api/download/<id>`, `/api/cover/<id>` or `/api/artwork/<id>`; artwork size 32–1600                                                        |
-| Delivery metadata | `/api/delivery-info/<id>?quality=...`; based on observed stream response, not invented values                                               |
-| Byte seeking      | Single byte Range, bounded If-Range, identity content encoding; preserves 200/206/416 and relevant range/content headers                    |
+Source format fields come from Navidrome; delivered codec/sample rate/channels/
+duration come from the actual decoded AVAudioFile. Bit depth is shown only when
+known from PCM file metadata. Missing values are omitted. No bit-perfect claim.
 
-Sessions have a seven-day absolute/one-day idle timeout and are in server memory; restarting the Node server invalidates them. Native restoration must handle that. Login and mutation security remains intact. Node streams response bodies through `pipeline` with cancellation/backpressure; the native consumer must retain bounded buffering and cancellation too.
+The genuine logo/reveal and saved-theme first controllable view are retained.
+The shared atomic PreferencesStore protects simultaneous preference/endpoint
+writes. Startup is a Strict Mode singleton: assets, native settings, actual session
+restore/ping, library request and final native connectivity check. Failure opens
+the disconnected/cached offline state without false Ready or permanent overlay;
+critical settings failure offers Retry. No audio session or autoplay at launch.
 
-For M2, use a dedicated URLSession with normal TLS validation, bounded timeouts/retries and exact-origin redirect policy. Protect cookie/session secrets with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not plain preferences or default disk cookie persistence; this supports an authorized already-unlocked phone continuing after locking, with the tradeoff that access is unavailable before first unlock after reboot. On 401 clear native auth state and request sign-in; never log authenticated URLs or credentials. See [Apple Keychain accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly).
-
-## Next native playback proof, not completed code
-
-The first proof should use URLSessionDownloadTask into a bounded temporary file, validate completion and atomically promote it into an origin/account-isolated cache. Display real download progress and label this **complete-track download before playback**, not progressive streaming. Reject tracks beyond the configured disk budget, cancel superseded work and avoid accumulating complete PCM/audio/base64 in JavaScript. Cached AVAudioFile playback then schedules the same native AVAudioPlayerNode/effects pipeline. A proven incremental decoder can replace the source strategy after measured MP3/FLAC/seek/network tests; no such library was selected or claimed verified in M1.
-
-The intended single graph is player → varispeed → time-pitch → preamp/EQ → reverb → analysis tap → output. Preserve Pitch off uses varispeed rate and neutral time-pitch; Preserve Pitch on uses neutral varispeed and time-pitch rate, avoiding double application. Preserve source-time duration/seek semantics. Reproduce 0.50–1.50 speed in 0.05 steps, default 1.00, presets 0.80/1.00/1.25, Preserve Pitch off. EQ has 31/62/125/250/500/1k/2k/4k/8k/16k Hz, −12 to +12 dB, −24 to 0 dB preamp, bypass/reset and current presets. Reverb maps current `room`/`ambient` to measured native parameters, stays independently switchable and defaults off.
-
-Prove actual output using the existing 1 kHz fixtures: at 0.80 rate approximately 800 Hz coupled and 1 kHz preserved, with justified tolerances; measure EQ/reverb independently and test headroom. Native queue/completion/scheduling, shuffle/repeat and preloading must be owned by one native service; React remounts may subscribe/command but never start a second engine or advance tracks on timers. Bridge state events use native source time. Foregrounding later reconciles native state rather than restoring stale JS queue data.
-
-M3 adds playback-category AVAudioSession activated on Play, audio background mode, native Now Playing/remote commands, route/interruption/media-reset handling and multiple locked automatic transitions. Headphone disconnect must pause safely; force-quit continuation is not promised. M4 adds validated effects and a post-effects analysis tap; waveform/FFT work moves off the audio render callback, throttles compact bridge summaries and stops visualizer events while hidden. Artwork palettes remain real image-derived colors. No second browser stream or random bars are acceptable.
-
-M5 adds native bounded cache/explicit downloads, separate account namespaces, native artwork and user-visible storage accounting. Theme changes must not delete downloads. M6 requires complete regression and physical-device evidence. None of these future milestones is represented as working by M1's controls or capability flags.
+M2 explicitly pauses on lock/background, interruption and headphone removal.
+M3 adds background playback and system remote/Now Playing controls; M4 adds native
+speed/pitch, EQ/reverb and real analysis. Those controls are not simulated here.
+Permanent offline downloads remain M5. Phone/private-server acceptance remains
+separate from CI rendering/transport tests.

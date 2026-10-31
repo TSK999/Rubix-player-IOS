@@ -1,16 +1,7 @@
+import { MiniPlayer } from './MiniPlayer';
 import { MobileHeader, MobileNavigation } from './MobileChrome';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  ChevronLeft,
-  ChevronDown,
-  ListMusic,
-  Play,
-  Pause,
-  X,
-  Download,
-  Heart,
-  Music2,
-} from 'lucide-react';
+import { ChevronLeft, ChevronDown, ListMusic, X, Download, Heart, Music2 } from 'lucide-react';
 import { useApp, messageOf } from '../stores/app';
 import { usePlayback, currentTrack } from '../stores/playback';
 import { connection, queryClient } from '../services/navidrome/api';
@@ -236,39 +227,7 @@ function Page() {
       return null;
   }
 }
-function MiniPlayer() {
-  const track = usePlayback(currentTrack),
-    status = usePlayback((s) => s.status),
-    time = usePlayback((s) => s.time),
-    duration = usePlayback((s) => s.duration);
-  if (!track) return null;
-  return (
-    <section className="mobile-mini" aria-label="Mini player">
-      <div
-        className="mini-progress"
-        style={{ width: `${duration ? Math.min(100, (time / duration) * 100) : 0}%` }}
-      />
-      <button
-        className="mini-open"
-        aria-label="Open Now Playing"
-        onClick={() => useApp.setState({ expanded: true })}
-      >
-        <Artwork id={track.coverArt} size={128} />
-        <span>
-          <strong>{track.title}</strong>
-          <small>{track.artist || 'Unknown artist'}</small>
-        </span>
-      </button>
-      <IconButton label={status === 'playing' ? 'Pause' : 'Play'} onClick={() => player.toggle()}>
-        {status === 'playing' ? (
-          <Pause fill="currentColor" size={22} />
-        ) : (
-          <Play fill="currentColor" size={22} />
-        )}
-      </IconButton>
-    </section>
-  );
-}
+
 function NowPlaying() {
   const track = usePlayback(currentTrack),
     error = usePlayback((s) => s.error),
