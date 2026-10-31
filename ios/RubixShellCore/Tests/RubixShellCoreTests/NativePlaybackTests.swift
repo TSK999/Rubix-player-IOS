@@ -99,6 +99,8 @@ final class NativeAudioTests:XCTestCase{
    // verified by decoding their file bytes. A one-second zero-crossing window
    // has roughly 1.1 Hz resolution after decoder priming is discarded.
    XCTAssertGreaterThan(rms,0.01);XCTAssertEqual(frequency,suffix == "mp3" ? 220 : 330,accuracy:2);XCTAssertEqual(driver.sourceCount,1)
+   _=try driver.renderSamplesForTesting(Int((driver.duration-1)*rate)+8192)
+   let ended=driver.position();XCTAssertTrue(ended.isFinite);XCTAssertGreaterThanOrEqual(ended,0);XCTAssertLessThanOrEqual(ended,driver.duration)
   }
  }
  func testPauseSeekSourceTimeDurationAndRepeatedChangesKeepOneNode()throws{
@@ -161,7 +163,8 @@ final class NativeDownloadTests:XCTestCase{
 final class NativePlayerTests:XCTestCase{
  func waitFor(_ player:NativePlayer,condition:(NativePlaybackState)->Bool)async throws->NativePlaybackState{
   for _ in 0..<200{let value=await player.snapshot();if condition(value){return value};try await Task.sleep(nanoseconds:25_000_000)}
-  XCTFail("Native playback did not reach expected state");throw NativeError.audioUnavailable
+  let last=await player.snapshot()
+  XCTFail("Native playback did not reach expected state: status=\(last.status), index=\(last.index), time=\(last.time), error=\(last.error ?? "none")");throw NativeError.audioUnavailable
  }
  func setup(_ folder:URL)async throws->(NativeCache,NativeHTTP,NativeProxy,String){
   let cache=try NativeCache(root:folder.appendingPathComponent("cache")),vault=MemorySessionVault(),origin="https://music.example.ts.net:8443",namespace=String(repeating:"a",count:64)

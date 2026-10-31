@@ -54,7 +54,10 @@ public final class NativeAudioDriver: @unchecked Sendable {
         guard let file = file, time.isFinite else { throw NativeError.invalidRequest }; node.stop(); playing = false
         baseFrame = min(file.length - 1,max(0,Int64(max(0,min(time,duration)) * file.processingFormat.sampleRate))); frozen = Double(baseFrame) / file.processingFormat.sampleRate
         // Completion must enqueue actor work; stopping inside this callback can deadlock.
-        node.scheduleSegment(file, startingFrame: baseFrame, frameCount: AVAudioFrameCount(file.length - baseFrame), at: nil, completionCallbackType: .dataPlayedBack) { _ in completion() }
+        // dataPlayedBack includes hardware latency and is only applicable to
+        // device output. Offline rendering must finish on actual rendered data.
+        let callback: AVAudioPlayerNodeCompletionCallbackType = offline ? .dataRendered : .dataPlayedBack
+        node.scheduleSegment(file, startingFrame: baseFrame, frameCount: AVAudioFrameCount(file.length - baseFrame), at: nil, completionCallbackType: callback) { _ in completion() }
     }
     public func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = min(1,max(0,volume)) }
     public func close() { node.stop(); engine.stop(); playing = false; file = nil; baseFrame = 0; frozen = 0 }

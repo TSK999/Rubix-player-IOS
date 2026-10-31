@@ -23,6 +23,10 @@ regressions. No skipped cases, weaker assertions or enlarged timeouts hide error
 Failure stops packaging and retains logs. Native tests use fixtures and a memory
 vault; they do not claim access to a real private server or Keychain signing setup.
 AVAudioEngine offline rendering measures actual decoded output, not iPhone routes.
+Offline queue tests use the native rendered-data completion callback. Device
+playback uses the played-back callback, which accounts for actual output latency;
+that hardware callback is not applicable to offline rendering. See Apple's
+[callback documentation](https://developer.apple.com/documentation/avfaudio/avaudioplayernodecompletioncallbacktype/dataplayedback).
 
 ## Reproduce
 
