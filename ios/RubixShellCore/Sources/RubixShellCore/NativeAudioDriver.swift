@@ -1,0 +1,72 @@
+import Foundation
+import AVFAudio
+import AudioToolbox
+
+public struct NativeAudioFacts: Codable, Sendable { public let codec: String; public let sampleRate: Double; public let channels: UInt32; public let bitDepth: UInt32?; public let duration: Double }
+/// Access is confined to NativePlayer. Reuse this single node across tracks/seeks.
+public final class NativeAudioDriver: @unchecked Sendable {
+    public let engine = AVAudioEngine()
+    public let node = AVAudioPlayerNode()
+    private var file: AVAudioFile?
+    private var baseFrame: AVAudioFramePosition = 0
+    private var frozen = 0.0
+    private var playing = false
+    private let offline: Bool
+    public init(offline: Bool = false) { self.offline = offline; engine.attach(node) }
+    public var sourceCount: Int { engine.attachedNodes.filter { $0 is AVAudioPlayerNode }.count }
+    public var duration: Double { guard let file = file else { return 0 }; return Double(file.length) / file.processingFormat.sampleRate }
+    public var facts: NativeAudioFacts? {
+        guard let file = file else { return nil }; let stream = file.fileFormat.streamDescription.pointee, id = stream.mFormatID
+        let codec: String
+        switch id { case kAudioFormatMPEGLayer3: codec = "MP3"; case kAudioFormatFLAC: codec = "FLAC"; case kAudioFormatMPEG4AAC: codec = "AAC"; case kAudioFormatAppleLossless: codec = "ALAC"; case kAudioFormatLinearPCM: codec = "PCM"; default: codec = "Format \(id)" }
+        return NativeAudioFacts(codec: codec, sampleRate: stream.mSampleRate, channels: stream.mChannelsPerFrame, bitDepth: id == kAudioFormatLinearPCM && stream.mBitsPerChannel > 0 ? stream.mBitsPerChannel : nil, duration: duration)
+    }
+    public func open(_ url: URL, time: Double, completion: @escaping @Sendable () -> Void) throws {
+        close()
+        do {
+            let file = try AVAudioFile(forReading: url)
+            guard file.length > 0, file.length <= Int64(UInt32.max), file.processingFormat.sampleRate.isFinite, file.processingFormat.sampleRate > 0, (1...8).contains(file.processingFormat.channelCount) else { throw NativeError.unsupportedAudio }
+            self.file = file; engine.disconnectNodeOutput(node); engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            if offline { engine.disableManualRenderingMode(); try engine.enableManualRenderingMode(.offline, format: file.processingFormat, maximumFrameCount: 4096) }
+            try seek(time, completion: completion)
+        } catch { close(); throw NativeError.unsupportedAudio }
+    }
+    public func play(volume: Float) throws {
+        guard file != nil else { throw NativeError.unsupportedAudio }
+        #if os(iOS)
+        if !offline { let s = AVAudioSession.sharedInstance(); try s.setCategory(.playback, mode: .default, options: []); try s.setActive(true) }
+        #endif
+        engine.mainMixerNode.outputVolume = min(1,max(0,volume)); if !engine.isRunning { engine.prepare(); try engine.start() }; node.play(); playing = true
+    }
+    public func position() -> Double {
+        guard let file = file else { return frozen }
+        if playing, let render = node.lastRenderTime, let timeline = node.playerTime(forNodeTime: render), timeline.sampleRate > 0 { frozen = min(duration,max(0,Double(baseFrame) / file.processingFormat.sampleRate + Double(timeline.sampleTime) / timeline.sampleRate)) }; return frozen
+    }
+    public func pause() { frozen = position(); node.pause(); engine.pause(); playing = false }
+    public func seek(_ time: Double, completion: @escaping @Sendable () -> Void) throws {
+        guard let file = file, time.isFinite else { throw NativeError.invalidRequest }; node.stop(); playing = false
+        baseFrame = min(file.length - 1,max(0,Int64(max(0,min(time,duration)) * file.processingFormat.sampleRate))); frozen = Double(baseFrame) / file.processingFormat.sampleRate
+        // Completion must enqueue actor work; stopping inside this callback can deadlock.
+        node.scheduleSegment(file, startingFrame: baseFrame, frameCount: AVAudioFrameCount(file.length - baseFrame), at: nil, completionCallbackType: .dataPlayedBack) { _ in completion() }
+    }
+    public func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = min(1,max(0,volume)) }
+    public func close() { node.stop(); engine.stop(); playing = false; file = nil; baseFrame = 0; frozen = 0 }
+    public func deactivateSession() {
+        #if os(iOS)
+        if !offline { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        #endif
+    }
+    #if DEBUG
+    func renderSamplesForTesting(_ frames: Int) throws -> [Float] {
+        guard offline, frames > 0, frames <= 2_000_000, let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 4096) else { throw NativeError.invalidRequest }
+        var remaining = frames, samples: [Float] = [], stalls = 0
+        while remaining > 0 {
+            let status = try engine.renderOffline(AVAudioFrameCount(min(4096,remaining)), to: buffer)
+            if status == .success {
+                guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { throw NativeError.unsupportedAudio }
+                samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))); remaining -= Int(buffer.frameLength); stalls = 0
+            } else { stalls += 1; if status == .error || stalls > 10 { throw NativeError.unsupportedAudio } }
+        }; return samples
+    }
+    #endif
+}

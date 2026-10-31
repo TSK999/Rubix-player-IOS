@@ -22,3 +22,6 @@ ios/.build/
 ios/RubixShellCore/.build/
 ios-build/
 *.ipa
+
+__pycache__/
+*.pyc

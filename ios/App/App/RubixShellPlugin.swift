@@ -3,6 +3,19 @@ import UIKit
 import UniformTypeIdentifiers
 import Capacitor
 import RubixShellCore
+import AVFAudio
+
+private enum RubixNative {
+    static let services = Result<NativeServices, Error> {
+        let files = FileManager.default
+        let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Rubix")
+        let caches = try files.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Rubix")
+        return try NativeServices(origin: RubixSettings.store().load().endpoint, support: support, caches: caches, vault: KeychainSessionVault(service: (Bundle.main.bundleIdentifier ?? "com.rubix.player") + ".native-session"))
+    }
+}
+private func bridgeObject<T: Encodable>(_ value: T) throws -> [String: Any] {
+    guard let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] else { throw NativeError.invalidResponse }; return object
+}
 
 @objc(RubixShellPlugin)
 public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
@@ -13,26 +26,68 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         CAPPluginMethod(name: "savePreferences", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveEndpoint", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "importDocument", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "exportDocument", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "exportDocument", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "restoreSession", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sessionState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "login", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "logout", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "metadata", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "artwork", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playback", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "playbackState", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setVisible", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cacheUsage", returnType: CAPPluginReturnPromise)
     ]
     private let work = DispatchQueue(label: "com.rubix.player.settings")
     private var observers: [NSObjectProtocol] = []
     private var documentCall: CAPPluginCall?
     public override func load() {
+        Task { [weak self] in
+            guard let services = try? RubixNative.services.get() else { return }
+            await services.player.setListener { [weak self] state in
+                guard let object = try? bridgeObject(state) else { return }
+                DispatchQueue.main.async { self?.notifyListeners("playbackState", data: object) }
+            }
+            await services.proxy.setListener { [weak self] state in
+                guard let object = try? bridgeObject(state) else { return }
+                DispatchQueue.main.async { self?.notifyListeners("sessionState", data: object) }
+            }
+            await services.player.setPositionListener { [weak self] state in
+                guard let object = try? bridgeObject(state) else { return }
+                DispatchQueue.main.async { self?.notifyListeners("playbackPosition", data: object) }
+            }
+        }
         for (name, active) in [(UIApplication.didBecomeActiveNotification, true), (UIApplication.willResignActiveNotification, false)] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.notifyListeners("appStateChange", data: ["active": active])
+                Task { if let services = try? RubixNative.services.get() { await services.player.setVisible(active) } }
             })
         }
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            Task { if let services = try? RubixNative.services.get() { await services.player.pause(); await services.player.setVisible(false) } }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
+                Task { if let services = try? RubixNative.services.get() { await services.player.pause() } }
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                Task { if let services = try? RubixNative.services.get() { await services.player.pause() } }
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+            Task { if let services = try? RubixNative.services.get() { await services.player.invalidateAudioOutput() } }
+        })
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     @objc func bootstrap(_ call: CAPPluginCall) {
         work.async {
             do {
                 let state = try RubixSettings.store().load(), info = Bundle.main.infoDictionary ?? [:]
-                call.resolve(["schemaVersion": 1, "preferences": state.preferences, "endpoint": state.endpoint,
+                call.resolve(["schemaVersion": 2, "preferences": state.preferences, "endpoint": state.endpoint,
                               "recoveredPreferences": state.recovered,
-                              "capabilities": ["milestone": 1, "nativePlayback": false, "networking": false],
+                              "capabilities": ["milestone": 2, "nativePlayback": true, "networking": true, "backgroundPlayback": false, "effects": false, "playbackMode": "download-before-playback"],
                               "info": ["name": info["CFBundleDisplayName"] as? String ?? "Rubix Player",
                                        "version": info["CFBundleShortVersionString"] as? String ?? "unknown",
                                        "build": info["CFBundleVersion"] as? String ?? "unknown",
@@ -47,6 +102,8 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         work.async {
             do {
                 try RubixSettings.store().save(preferences: preferences, appearance: appearance)
+                let revision = DispatchTime.now().uptimeNanoseconds
+                Task { if let services = try? RubixNative.services.get() { try? await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", revision: revision) } }
                 DispatchQueue.main.async { [weak self] in
                     (self?.bridge?.viewController as? RubixViewController)?.applyAppearance(appearance)
                     call.resolve()
@@ -56,11 +113,75 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     }
     @objc func saveEndpoint(_ call: CAPPluginCall) {
         guard let endpoint = call.getString("endpoint") else { call.reject("Enter a server address."); return }
-        work.async {
-            do { try RubixSettings.store().save(endpoint: endpoint); call.resolve() }
-            catch { call.reject("Use the existing Tailscale HTTPS origin on port 8443.") }
+        run(call) { services in
+            let value = try PreferencesStore.validateEndpoint(endpoint)
+            if try RubixSettings.store().load().endpoint == value { return [:] }
+            try RubixSettings.store().save(endpoint: value); await services.player.reset(); try await services.proxy.configure(origin: value); return [:]
         }
     }
+    private func run(_ call: CAPPluginCall, operation: @escaping (NativeServices) async throws -> [String: Any]) {
+        Task {
+            do { call.resolve(try await operation(RubixNative.services.get())) }
+            catch is CancellationError { call.reject(NativeError.cancelled.localizedDescription) }
+            catch let error as NativeError { call.reject(error.localizedDescription) }
+            catch { call.reject("Native operation failed. Check storage and try again.") }
+        }
+    }
+    private func sessionResult(_ services: NativeServices) async throws -> [String: Any] {
+        ["session": try bridgeObject(await services.proxy.state()), "playback": try bridgeObject(await services.player.snapshot())]
+    }
+    private func applyPreferences(_ services: NativeServices) async throws {
+        let revision = DispatchTime.now().uptimeNanoseconds, preferences = try RubixSettings.store().load().preferences
+        try await services.player.applyPreferences(volume: Float(preferences["volume"] as? Double ?? 0.75), quality: preferences["streamQuality"] as? String ?? "original", revision: revision)
+    }
+    @objc func restoreSession(_ call: CAPPluginCall) {
+        run(call) { services in _ = try await services.proxy.restore(); await services.player.activateAccount(); try await self.applyPreferences(services); return try await self.sessionResult(services) }
+    }
+    @objc func sessionState(_ call: CAPPluginCall) { run(call) { try bridgeObject(await $0.proxy.state()) } }
+    @objc func login(_ call: CAPPluginCall) {
+        guard let username = call.getString("username"), let password = call.getString("password") else { call.reject("Enter a username and password."); return }
+        run(call) { services in await services.player.reset(); _ = try await services.proxy.login(username: username, password: password); await services.player.activateAccount(); try await self.applyPreferences(services); return try await self.sessionResult(services) }
+    }
+    @objc func logout(_ call: CAPPluginCall) { run(call) { services in await services.player.reset(); try await services.proxy.logout(); return try await self.sessionResult(services) } }
+    @objc func metadata(_ call: CAPPluginCall) {
+        guard let endpoint = call.getString("endpoint"), let params = call.getArray("params") as? [[String]] else { call.reject("Invalid library request."); return }
+        run(call) { services in let data = try await services.proxy.metadata(endpoint: endpoint, params: params); guard let text = String(data: data, encoding: .utf8) else { throw NativeError.invalidResponse }; return ["json": text] }
+    }
+    @objc func artwork(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), let size = call.getInt("size") else { call.reject("Invalid artwork request."); return }
+        run(call) { ["path": try await $0.proxy.artwork(id: id, size: size).absoluteString] }
+    }
+    @objc func playbackState(_ call: CAPPluginCall) { run(call) { try bridgeObject(await $0.player.snapshot()) } }
+    @objc func playback(_ call: CAPPluginCall) {
+        guard let command = call.getString("command") else { call.reject("Invalid playback command."); return }
+        run(call) { services in
+            let player = services.player
+            switch command {
+            case "loadQueue", "enqueue":
+                guard let list = call.getArray("tracks"), list.count <= 2000 else { throw NativeError.invalidRequest }
+                let encoded = try JSONSerialization.data(withJSONObject: list); guard encoded.count <= 2 * 1024 * 1024 else { throw NativeError.invalidRequest }
+                let tracks = try JSONDecoder().decode([NativeTrack].self, from: encoded)
+                if command == "loadQueue" { try await player.loadQueue(tracks, index: call.getInt("index") ?? 0, quality: call.getString("quality") ?? "original") } else { try await player.enqueue(tracks, next: call.getBool("next") ?? false) }
+            case "play": try await player.play()
+            case "pause": await player.pause()
+            case "stop": await player.stop()
+            case "seek": guard let value = call.getDouble("time") else { throw NativeError.invalidRequest }; try await player.seek(value)
+            case "next": try await player.next()
+            case "previous": try await player.previous()
+            case "select": guard let index = call.getInt("index") else { throw NativeError.invalidRequest }; try await player.select(index, autoplay: call.getBool("autoplay") ?? true)
+            case "volume": guard let value = call.getDouble("volume") else { throw NativeError.invalidRequest }; try await player.setVolume(Float(value))
+            case "quality": try await player.setQuality(call.getString("quality") ?? "")
+            case "repeat": try await player.setRepeat(call.getString("repeat") ?? "")
+            case "shuffle": guard let value = call.getBool("shuffle") else { throw NativeError.invalidRequest }; await player.setShuffle(value)
+            case "remove": try await player.remove(call.getString("key") ?? "")
+            case "move": try await player.move(call.getString("key") ?? "", direction: call.getInt("direction") ?? 0)
+            case "clear": await player.clear(upcomingOnly: call.getBool("upcomingOnly") ?? false, exceptCurrent: call.getBool("exceptCurrent") ?? false)
+            default: throw NativeError.invalidRequest
+            }; return try bridgeObject(await player.snapshot())
+        }
+    }
+    @objc func setVisible(_ call: CAPPluginCall) { guard let value = call.getBool("visible") else { call.reject("Invalid visibility."); return }; run(call) { await $0.player.setVisible(value); return [:] } }
+    @objc func cacheUsage(_ call: CAPPluginCall) { run(call) { ["bytes": await $0.cache.usage(), "limit": 512 * 1024 * 1024] } }
     @objc func importDocument(_ call: CAPPluginCall) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.documentCall == nil, let controller = self.bridge?.viewController else {

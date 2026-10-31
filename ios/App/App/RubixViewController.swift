@@ -4,11 +4,12 @@ import Capacitor
 import RubixShellCore
 
 enum RubixSettings {
-    static func store() throws -> PreferencesStore {
+    private static let shared = Result<PreferencesStore, Error> {
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                               appropriateFor: nil, create: true)
         return try PreferencesStore(url: root.appendingPathComponent("Rubix/native-settings.json"))
     }
+    static func store() throws -> PreferencesStore { try shared.get() }
 }
 
 final class RubixViewController: CAPBridgeViewController {
