@@ -90,12 +90,15 @@ final class NativeCacheTests:XCTestCase{
 }
 final class NativeAudioTests:XCTestCase{
  func fixture(_ suffix:String)throws->URL{try XCTUnwrap(Bundle.module.url(forResource:"tone",withExtension:suffix,subdirectory:"Fixtures"))}
- func testRealMP3AndFLACProduceOneKHzOutputThroughOneNativeSource()throws{
+ func testRealMP3AndFLACPreserveTheirMeasuredSourceFrequenciesThroughOneNativeSource()throws{
   let driver=NativeAudioDriver(offline:true);defer{driver.close()}
   for suffix in ["mp3","flac"]{try driver.open(fixture(suffix),time:0,completion:{});try driver.play(volume:1);let rate=try XCTUnwrap(driver.facts).sampleRate
    let samples=try driver.renderSamplesForTesting(Int(rate)),usable=Array(samples.dropFirst(4096));let rms=sqrt(usable.reduce(0.0){$0+Double($1*$1)}/Double(usable.count))
    let crossings=zip(usable,usable.dropFirst()).filter{$0.0<=0 && $0.1>0}.count,frequency=Double(crossings)*rate/Double(usable.count)
-   XCTAssertGreaterThan(rms,0.01);XCTAssertEqual(frequency,1000,accuracy:20);XCTAssertEqual(driver.sourceCount,1)
+   // Existing E2E fixtures are 220 Hz MP3 and 330 Hz FLAC, independently
+   // verified by decoding their file bytes. A one-second zero-crossing window
+   // has roughly 1.1 Hz resolution after decoder priming is discarded.
+   XCTAssertGreaterThan(rms,0.01);XCTAssertEqual(frequency,suffix == "mp3" ? 220 : 330,accuracy:2);XCTAssertEqual(driver.sourceCount,1)
   }
  }
  func testPauseSeekSourceTimeDurationAndRepeatedChangesKeepOneNode()throws{

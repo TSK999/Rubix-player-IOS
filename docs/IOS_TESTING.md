@@ -11,7 +11,7 @@ These are historical counts; consult the current run report for M2.
 
 M2 adds native proxy cookie/CSRF/restore/expiry/cancellation tests, real native
 URLSession disk-download/progress/limits/cleanup tests, cache isolation/eviction,
-real MP3/FLAC decoding and 1 kHz AVAudioEngine output measurements, source seeking,
+real MP3/FLAC decoding and measured 220/330 Hz AVAudioEngine output, source seeking,
 paused duration, repeated track changes with one source, completion-driven queue
 advance and paused persistence without autoplay. Browser/React tests retain the
 existing suites and add native commands, compact state, stale reply rejection,

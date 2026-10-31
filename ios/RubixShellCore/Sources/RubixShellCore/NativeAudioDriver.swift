@@ -40,7 +40,14 @@ public final class NativeAudioDriver: @unchecked Sendable {
     }
     public func position() -> Double {
         guard let file = file else { return frozen }
-        if playing, let render = node.lastRenderTime, let timeline = node.playerTime(forNodeTime: render), timeline.sampleRate > 0 { frozen = min(duration,max(0,Double(baseFrame) / file.processingFormat.sampleRate + Double(timeline.sampleTime) / timeline.sampleRate)) }; return frozen
+        // AVAudioPlayerNode may expose an invalid render timestamp during the
+        // completion/stop boundary. Passing it to playerTime raises an Obj-C
+        // exception rather than returning nil; keep the last valid source time.
+        if playing, let render = node.lastRenderTime,
+           render.isSampleTimeValid || render.isHostTimeValid,
+           let timeline = node.playerTime(forNodeTime: render), timeline.isSampleTimeValid, timeline.sampleRate > 0 {
+            frozen = min(duration,max(0,Double(baseFrame) / file.processingFormat.sampleRate + Double(timeline.sampleTime) / timeline.sampleRate))
+        }; return frozen
     }
     public func pause() { frozen = position(); node.pause(); engine.pause(); playing = false }
     public func seek(_ time: Double, completion: @escaping @Sendable () -> Void) throws {
