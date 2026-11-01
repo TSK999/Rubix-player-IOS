@@ -568,7 +568,7 @@ impl Providers {
         if let Some(entry) = data {
             let verified = release_matches(album, &entry.value, true);
             return Ok(
-                json!({"state":if verified{"matched"}else{"needs-review"},"confidence":if verified{"high"}else{"low"},"verifiedReleaseId":if verified{entry.value["id"].clone()}else{Value::Null},"release":entry.value,"sources":[attribution(&entry)],"candidates":candidates,"fetchedAt":cache::now()}),
+                json!({"state":if verified{"matched"}else{"needs-review"},"confidence":if verified{"high"}else{"low"},"albumArtist":if verified{json!(entry.value["artist-credit"].as_array().into_iter().flatten().map(|c|format!("{}{}",text(c,"name"),text(c,"joinphrase"))).collect::<String>())}else{Value::Null},"verifiedReleaseId":if verified{entry.value["id"].clone()}else{Value::Null},"release":entry.value,"sources":[attribution(&entry)],"candidates":candidates,"fetchedAt":cache::now()}),
             );
         }
         Ok(
@@ -807,7 +807,11 @@ pub fn release_matches(album: &Value, release: &Value, tracks_required: bool) ->
         return false;
     }
     let a = albums::normalize(&albums::album_artist(album));
-    if a.is_empty() {
+    let trusted_inference = tracks_required && album["albumArtistInferred"] == true
+        && albums::explicit_release(album).or_else(|| albums::mbid(&text(album, "musicBrainzId")))
+            == albums::mbid(&text(release, "id"))
+        && albums::mbid(&text(release, "id")).is_some();
+    if a.is_empty() && !trusted_inference {
         return false;
     }
     let credits = release
@@ -823,6 +827,7 @@ pub fn release_matches(album: &Value, release: &Value, tracks_required: bool) ->
         && !credits
             .iter()
             .any(|c| albums::normalize(&text(c.get("artist").unwrap_or(c), "name")) == a)
+        && !trusted_inference
     {
         return false;
     }

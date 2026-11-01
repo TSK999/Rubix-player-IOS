@@ -738,6 +738,9 @@ impl Library {
                 if sources.contains(&text(a, "id")) {
                     a["musicBrainzReleaseId"] = json!(release);
                     a["verifiedReleaseId"] = json!(release);
+                    if let Some(artist) = data["albumArtist"].as_str().filter(|s| !s.is_empty()) {
+                        a["enrichedAlbumArtist"] = json!(artist);
+                    }
                     a["releaseType"] = data
                         .pointer("/release/release-group/primary-type")
                         .cloned()

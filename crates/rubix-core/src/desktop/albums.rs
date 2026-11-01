@@ -142,7 +142,7 @@ pub fn copy_verified_identity(old: &Value, next: &mut Value) {
             return;
         }
     }
-    for key in ["verifiedReleaseId", "musicBrainzReleaseId", "releaseGroupId", "releaseType"] {
+    for key in ["verifiedReleaseId", "musicBrainzReleaseId", "releaseGroupId", "releaseType", "enrichedAlbumArtist"] {
         if next.get(key).is_none() {
             if let Some(value) = old.get(key) {
                 next[key] = value.clone();
@@ -262,7 +262,18 @@ impl Catalog {
             {
                 album["created"] = json!(created);
             }
-            let artist = album_artist(&album);
+            let inferred = text(&album, "albumArtist").is_empty() && array(&album, "albumArtists").is_empty();
+            let artist = if inferred {
+                sources.iter().map(|s| text(s, "enrichedAlbumArtist")).find(|s| !s.is_empty()).unwrap_or_else(|| album_artist(&album))
+            } else {
+                album_artist(&album)
+            };
+            album["albumArtistInferred"] = json!(inferred);
+            if album["year"].as_u64().unwrap_or(0) == 0 {
+                if let Some(year) = sources.iter().filter_map(|s| s["year"].as_u64()).find(|y| *y > 0) {
+                    album["year"] = json!(year);
+                }
+            }
             album["id"] = json!(logical);
             album["logicalAlbumId"] = album["id"].clone();
             album["sourceAlbumIds"] = json!(ids);
@@ -274,6 +285,8 @@ impl Catalog {
                 .find(|a| normalize(&text(a, "name")) == normalize(&artist))
             {
                 album["artistId"] = found["id"].clone();
+            } else if normalize(&text(sources[0], "artist")) != normalize(&artist) {
+                album.as_object_mut().unwrap().remove("artistId");
             }
             album["songCount"] = json!(songs.len());
             album["duration"] = json!(songs

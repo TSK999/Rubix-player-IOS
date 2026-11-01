@@ -705,3 +705,21 @@ fn changed_source_tags_invalidate_cached_release_identity_but_favorites_do_not()
     copy_verified_identity(&verified, &mut changed);
     assert!(changed.get("musicBrainzReleaseId").is_none());
 }
+
+#[test]
+fn verified_release_infers_album_artist_without_rewriting_guest_track_credits() {
+    let mut source = album("a", "Guest Performer");
+    source["releaseId"] = json!("37a5ae2a-995a-4c07-a080-8bb1947cf641");
+    let mut c = catalog(vec![source.clone()]);
+    let release = json!({"id":"37a5ae2a-995a-4c07-a080-8bb1947cf641","title":"The College Dropout","date":"2004-02-10","artist-credit":[{"name":"One"}],"media":[{"position":1,"tracks":[{"position":1,"title":"Song a"}]}]});
+    assert!(release_matches(&c.albums[0], &release, true));
+    let mut without_id = c.albums[0].clone();
+    without_id.as_object_mut().unwrap().remove("releaseId");
+    assert!(!release_matches(&without_id, &release, true));
+    c.raw[0]["enrichedAlbumArtist"] = json!("One");
+    c.reconcile();
+    assert_eq!(c.albums[0]["artist"], "One");
+    assert_eq!(c.albums[0]["song"][0]["artist"], "Guest Performer");
+    copy_verified_identity(&c.raw[0], &mut source);
+    assert_eq!(source["enrichedAlbumArtist"], "One");
+}
