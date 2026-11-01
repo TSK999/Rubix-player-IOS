@@ -196,9 +196,15 @@ async fn api_call(
     let (ns, session) = desktop_library::context(&state).await?;
     let call = state.library.call(&ns, session, &endpoint, &params);
     let result = if startup.unwrap_or(false) {
-        tokio::time::timeout(Duration::from_secs(8), call).await
-            .map_err(|_| "The library is still being organized. It will appear when indexing completes.".to_string())??
-    } else { call.await? };
+        tokio::time::timeout(Duration::from_secs(8), call)
+            .await
+            .map_err(|_| {
+                "The library is still being organized. It will appear when indexing completes."
+                    .to_string()
+            })??
+    } else {
+        call.await?
+    };
     desktop_library::check(&state, &ns).await?;
     Ok(result)
 }
@@ -396,8 +402,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            library_status, library_metadata, lyrics_get, library_configure,
-            library_manage, library_review, library_provider_key,
+            library_status,
+            library_metadata,
+            lyrics_get,
+            library_configure,
+            library_manage,
+            library_review,
+            library_provider_key,
             bootstrap,
             connect_server,
             reconnect_server,
