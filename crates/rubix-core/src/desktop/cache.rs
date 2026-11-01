@@ -26,6 +26,8 @@ pub struct Entry { pub value: Value, pub fetched_at: u64, pub expires_at: u64, p
 pub struct DiskCache { pub root: PathBuf, lock: Mutex<()>, budget: u64 }
 impl DiskCache {
     pub fn new(root: PathBuf) -> Self { Self { root, lock: Mutex::new(()), budget: 512 * 1024 * 1024 } }
+    #[cfg(test)]
+    pub(crate) fn limited(root: PathBuf, budget: u64)->Self{Self{root,lock:Mutex::new(()),budget}}
     fn path(&self, kind: &str, key: &str) -> Result<PathBuf,String> {
         if !["metadata","lyrics","artwork"].contains(&kind) { return Err("Invalid cache category.".into()); }
         Ok(self.root.join(kind).join(hash(key)))

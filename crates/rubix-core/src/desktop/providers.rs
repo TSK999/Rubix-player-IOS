@@ -32,7 +32,7 @@ pub struct Providers {
 }
 impl Providers {
     pub fn new(root: std::path::PathBuf)->Result<Arc<Self>,String> {
-        let client=reqwest::Client::builder().user_agent("RubixPlayer/0.3.0 (+https://github.com/TSK999/Rubix-player-IOS)")
+        let client=reqwest::Client::builder().user_agent("RubixPlayer/0.3.0 (+https://github.com/TSK999)")
             .timeout(Duration::from_secs(12)).connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"Cannot initialize metadata networking.".to_string())?;
         Ok(Self::with_transport(root,Arc::new(Http(client)),true))
     }
@@ -52,11 +52,12 @@ impl Providers {
         if self.delays && next>now {tokio::time::sleep(next-now).await;} Ok(())
     }
     pub async fn fetch(&self, provider:&str, url:Url, key:&str, ttl:u64, refresh:bool)->Result<Entry,String> {
-        let cached=self.cache.get("metadata",key);
+        let kind=if provider=="LRCLIB"{"lyrics"}else{"metadata"};
+        let cached=self.cache.get(kind,key);
         if !refresh {if let Some(e)=&cached {if e.expires_at>cache::now(){return Ok(e.clone());}}}
         let flight=self.flight(key)?;
         let before=cache::now(); let _flight=flight.lock().await;
-        if let Some(e)=self.cache.get("metadata",key){if e.expires_at>cache::now() && (!refresh||e.fetched_at>=before){return Ok(e);}}
+        if let Some(e)=self.cache.get(kind,key){if e.expires_at>cache::now() && (!refresh||e.fetched_at>=before){return Ok(e);}}
         let _permit=self.capacity.acquire().await.map_err(|_|"Metadata service stopped.")?;
         let host=url.host_str().unwrap_or("").to_string(); let mut error="Metadata is unavailable.".to_string();
         for attempt in 0..3 {
@@ -69,12 +70,12 @@ impl Providers {
                         // TheAudioDB keys are in the path; only store the provider's public home.
                         let source=if provider=="TheAudioDB"{"https://www.theaudiodb.com".to_string()}else{public.to_string()};
                         let entry=Entry{value,fetched_at:cache::now(),expires_at:cache::now()+ttl,provider:provider.into(),source};
-                        self.cache.put("metadata",key,&entry)?;return Ok(entry);
+                        self.cache.put(kind,key,&entry)?;return Ok(entry);
                     },Err(_)=>{error="Provider returned invalid JSON.".into();break;}}
                 },
                 Ok(r) if r.status==404 => {
                     let entry=Entry{value:Value::Null,fetched_at:cache::now(),expires_at:cache::now()+3600,provider:provider.into(),source:format!("https://{host}")};
-                    self.cache.put("metadata",key,&entry)?;return Ok(entry);
+                    self.cache.put(kind,key,&entry)?;return Ok(entry);
                 },
                 Ok(r) if r.status==429 || r.status==503 => {
                     let delay=r.retry_after.clamp(1,120);self.rate.lock().await.insert(host.clone(),Instant::now()+Duration::from_secs(if self.delays{delay}else{0}));
@@ -203,9 +204,11 @@ pub fn release_matches(album:&Value, release:&Value, tracks_required:bool)->bool
     let joined=credits.iter().map(|c|format!("{}{}",text(c,"name"),text(c,"joinphrase"))).collect::<String>();
     if albums::normalize(&joined)!=a && !credits.iter().any(|c|albums::normalize(&text(c.get("artist").unwrap_or(c),"name"))==a){return false;}
     if let Some(y)=album["year"].as_u64(){if y>0&&!text(release,"date").starts_with(&y.to_string()){return false;}}
+    let edition=["albumVersion","version","releaseComment","edition"].iter().map(|k|text(album,k)).filter(|v|!v.is_empty()).collect::<Vec<_>>().join(" ");
+    if !edition.is_empty(){let remote=albums::normalize(&format!("{} {} {}",text(release,"title"),text(release,"disambiguation"),release.get("release-group").map(|g|text(g,"disambiguation")).unwrap_or_default()));if !albums::normalize(&edition).split_whitespace().all(|token|remote.split_whitespace().any(|r|r==token)){return false;}}
     if tracks_required {
         let local=album.get("song").and_then(Value::as_array).cloned().unwrap_or_default();if local.is_empty(){return false;}
-        let remote=release.get("media").and_then(Value::as_array).into_iter().flatten().flat_map(|m|m.get("tracks").and_then(Value::as_array).into_iter().flatten()).collect::<Vec<_>>();
-        if remote.is_empty()||!local.iter().all(|s|remote.iter().any(|t|albums::normalize(&text(s,"title"))==albums::normalize(&text(t,"title")))){return false;}
+        let remote=release.get("media").and_then(Value::as_array).into_iter().flatten().flat_map(|m|m.get("tracks").and_then(Value::as_array).into_iter().flatten().map(move |t|(m["position"].as_u64().unwrap_or(1),t))).collect::<Vec<_>>();
+        if remote.is_empty()||!local.iter().all(|s|remote.iter().any(|(disc,t)|albums::normalize(&text(s,"title"))==albums::normalize(&text(t,"title")) && s["discNumber"].as_u64().is_none_or(|d|d==*disc) && s["track"].as_u64().is_none_or(|n|t["position"].as_u64().is_none_or(|r|n==r)))){return false;}
     }true
 }

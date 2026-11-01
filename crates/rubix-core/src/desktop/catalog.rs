@@ -1,6 +1,6 @@
 use super::{albums::{Catalog,text},cache::{self,atomic_json,read_json}, providers::{Keys,Providers}};
 use crate::{navidrome::{Navidrome,Params,Session},config::ServerConfig};
-use futures_util::{stream,StreamExt};
+use futures_util::{stream,StreamExt,TryStreamExt};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{collections::{HashMap,BTreeSet},path::PathBuf,sync::{Arc,Mutex}};
@@ -30,10 +30,17 @@ impl Library {
     pub async fn catalog(&self,ns:&str)->Arc<AsyncMutex<Catalog>>{
         let mut catalogs=self.catalogs.lock().await;
         if let Some(c)=catalogs.get(ns){return c.clone();}
+        if catalogs.len()>=4 {if let Some(old)=catalogs.keys().find(|key|key.as_str()!=ns).cloned(){catalogs.remove(&old);}}
         let path=self.path(ns);let loaded=tokio::task::spawn_blocking(move||read_json(&path,128*1024*1024).and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default()).await.unwrap_or_default();
         let cat=Arc::new(AsyncMutex::new(loaded));catalogs.insert(ns.to_string(),cat.clone());cat
     }
-    async fn persist(&self,ns:&str,cat:&Catalog)->Result<(),String>{let cat=cat.clone();let path=self.path(ns);tokio::task::spawn_blocking(move||atomic_json(&path,&cat,128*1024*1024)).await.map_err(|_|"Library cache writer stopped.".to_string())?}
+    async fn persist(&self,ns:&str,cat:&Catalog)->Result<(),String>{let cat=cat.clone();let path=self.path(ns);tokio::task::spawn_blocking(move||{
+            atomic_json(&path,&cat,128*1024*1024)?;
+            let parent=path.parent().and_then(std::path::Path::parent).ok_or("Invalid catalog directory.")?;
+            let mut files=Vec::new();if let Ok(dirs)=std::fs::read_dir(parent){for dir in dirs.flatten(){if !dir.file_type().map(|t|t.is_dir()).unwrap_or(false){continue;}let file=dir.path().join("catalog.json");if let Ok(meta)=file.metadata(){files.push((file,meta.len(),meta.modified().unwrap_or(std::time::UNIX_EPOCH)));}}}
+            files.sort_by_key(|f|f.2);let mut bytes:u64=files.iter().map(|f|f.1).sum();let mut count=files.len();for (file,size,_) in files{if count<=4 && bytes<=256*1024*1024{break;}if file!=path && std::fs::remove_file(&file).is_ok(){bytes=bytes.saturating_sub(size);count-=1;}}
+            Ok(())
+        }).await.map_err(|_|"Library cache writer stopped.".to_string())?}
     pub async fn ensure(self:&Arc<Self>,ns:&str,session:Option<Session>,force:bool)->Result<Arc<AsyncMutex<Catalog>>,String>{
         let cat=self.catalog(ns).await;let (ready,stale)={let c=cat.lock().await;(c.refreshed_at>0,cache::now().saturating_sub(c.refreshed_at)>86400)};
         if let Some(session)=session {if force||!ready||stale{self.start_scan(ns,session);}}
@@ -71,21 +78,23 @@ impl Library {
             let id=text(&a,"id");let data=self.api.json_with(session,"getAlbum",&vec![("id".into(),id)]).await?;
             let album=data.get("album").filter(|a|a.is_object()).cloned().ok_or("Server returned no album details.")?;
             if let Ok(mut scans)=self.scans.lock(){if let Some(s)=scans.get_mut(ns){s.progress.completed+=1;}}Ok::<_,String>(album)
-        })).buffer_unordered(4).collect::<Vec<_>>().await;
-        let mut raw=Vec::with_capacity(total);for album in fetched{raw.push(album?);}
+        })).buffer_unordered(4).try_collect::<Vec<_>>().await?;
+        let mut raw=fetched;
         let cat=self.catalog(ns).await;let mut current=cat.lock().await;let mut next=current.clone();
         // Retain independently verified identities across server-only refreshes.
-        for album in &mut raw{if let Some(old)=next.raw.iter().find(|a|text(a,"id")==text(album,"id")){for key in ["verifiedReleaseId","musicBrainzReleaseId","releaseGroupId"]{if let Some(v)=old.get(key){if album.get(key).is_none(){album[key]=v.clone();}}}}}
+        for album in &mut raw{if let Some(old)=next.raw.iter().find(|a|text(a,"id")==text(album,"id")){for key in ["verifiedReleaseId","musicBrainzReleaseId","releaseGroupId","releaseType"]{if let Some(v)=old.get(key){if album.get(key).is_none(){album[key]=v.clone();}}}}}
         next.raw=raw;next.artists=artists;
         let mut next=tokio::task::spawn_blocking(move||{next.reconcile();next}).await.map_err(|_|"Album reconciliation stopped.".to_string())?;
         next.refreshed_at=cache::now();self.persist(ns,&next).await?;*current=next;Ok(())
     }
     pub async fn status(&self,ns:&str)->Value{
         let cat=self.catalog(ns).await;let cat=cat.lock().await;
+        let mut value=json!({"cachedAvailable":cat.refreshed_at>0,"albumCount":cat.albums.len(),"sourceAlbumCount":cat.raw.len(),"trackCount":cat.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum::<u64>(),"refreshedAt":cat.refreshed_at,"reviewCount":cat.ambiguous.len(),"canUndo":!cat.history.is_empty()});drop(cat);
         let scan=self.scans.lock().ok().and_then(|s|s.get(ns).map(|s|s.progress.clone())).unwrap_or_default();
         let job=self.jobs.lock().ok().and_then(|s|s.get(ns).cloned()).unwrap_or_default();
         let automatic=self.settings.lock().map(|s|s.automatic).unwrap_or(true);
-        json!({"cachedAvailable":cat.refreshed_at>0,"albumCount":cat.albums.len(),"sourceAlbumCount":cat.raw.len(),"trackCount":cat.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum::<u64>(),"refreshedAt":cat.refreshed_at,"reviewCount":cat.ambiguous.len(),"canUndo":!cat.history.is_empty(),"scan":scan,"job":job,"cache":self.providers.cache.stats(),"automatic":automatic})
+        let cache=self.providers.cache.clone();let stats=tokio::task::spawn_blocking(move||cache.stats()).await.unwrap_or_else(|_|json!({"bytes":0,"files":0,"limit":536870912}));
+        value["scan"]=json!(scan);value["job"]=json!(job);value["automatic"]=json!(automatic);value["cache"]=stats;value
     }
     pub async fn call(self:&Arc<Self>,ns:&str,session:Option<Session>,endpoint:&str,params:&Params)->Result<Value,String>{
         crate::navidrome::validate_call(endpoint,params)?;
@@ -139,6 +148,7 @@ impl Library {
     }
     fn automatic(&self)->bool{self.settings.lock().map(|s|s.automatic).unwrap_or(false)}
     pub async fn lyrics(&self,ns:&str,id:&str,duration:f64,refresh:bool)->Result<Value,String>{
+        if !duration.is_finite() || !(1.0..=3600.0).contains(&duration){return Err("Actual track duration is required for lyrics matching.".into());}
         let cat=self.catalog(ns).await;let song=cat.lock().await.song(id).ok_or("Track not found in the local library.")?;
         let key=super::lyrics::recording_key(&song,duration);
         let mut data=if self.automatic()||refresh{self.providers.lyrics(&song,duration,refresh).await?}else{self.providers.cache.get("lyrics",&key).map(|e|e.value).unwrap_or_else(||json!({"recordingKey":key,"state":"disabled","lines":[],"plain":""}))};

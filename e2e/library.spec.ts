@@ -120,3 +120,43 @@ test('previously cached library renders when connection restoration fails', asyn
   await page.getByRole('button', { name: 'Open Test Album', exact: true }).first().click();
   await expect(page.getByRole('heading', { name: 'Test Album', exact: true })).toBeVisible();
 });
+
+test('a library index finishing after startup retries the failed album view automatically', async ({
+  page,
+}) => {
+  await installBridge(page);
+  await page.addInitScript(() => {
+    const w = window as any,
+      bridge = w.__TAURI_INTERNALS__,
+      invoke = bridge.invoke;
+    w.__indexFinished = false;
+    bridge.invoke = async (command: string, args: any) => {
+      if (
+        command === 'api_call' &&
+        ['getAlbumList2', 'getStarred2'].includes(args.endpoint) &&
+        !w.__indexFinished
+      )
+        throw 'The library is still being organized.';
+      const result = await invoke(command, args);
+      if (command === 'library_status' && !w.__indexFinished)
+        return {
+          ...result,
+          cachedAvailable: false,
+          refreshedAt: 0,
+          scan: { running: true, operation: 'Rebuilding logical albums', completed: 1, total: 6 },
+        };
+      return result;
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.getByText('The library is still being organized.').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open Test Album', exact: true })).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as any).__indexFinished = true;
+  });
+  await expect(
+    page.getByRole('button', { name: 'Open Test Album', exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText('Organizing library · 1 / 6 albums')).toHaveCount(0);
+});

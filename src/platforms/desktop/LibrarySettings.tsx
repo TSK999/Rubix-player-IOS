@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { queryClient } from '../../services/navidrome/api';
 import { messageOf } from '../../stores/app';
@@ -37,6 +37,40 @@ export function LibrarySettings() {
   const [selected, setSelected] = useState<string[]>([]),
     [audiodb, setAudiodb] = useState(''),
     [fanart, setFanart] = useState('');
+  const confirm = useRef<HTMLDivElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  useEffect(() => {
+    if (!clear) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busyRef.current) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setClear(undefined);
+      }
+      if (e.key === 'Tab') {
+        const buttons = Array.from(
+          confirm.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [],
+        );
+        const first = buttons[0],
+          last = buttons.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    confirm.current?.querySelector('button')?.focus();
+    return () => {
+      document.removeEventListener('keydown', key, true);
+      previous?.focus();
+    };
+  }, [clear]);
   const matches = useQuery({
     queryKey: ['album-review', scope],
     queryFn: () => desktopLibrary.review(),
@@ -341,6 +375,7 @@ export function LibrarySettings() {
       </div>
       {clear && (
         <div
+          ref={confirm}
           className="cache-confirm"
           role="alertdialog"
           aria-modal="true"

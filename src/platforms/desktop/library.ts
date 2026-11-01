@@ -181,12 +181,14 @@ export function DesktopLibraryRuntime() {
   const previous = useRef<number | undefined>(undefined);
   useEffect(() => {
     const current = status.data?.refreshedAt;
-    if (current && previous.current && current !== previous.current) {
+    if (current && current !== previous.current) {
+      const changed = previous.current !== undefined;
       void queryClient.invalidateQueries({
         predicate: (q) =>
           ['albums', 'album', 'artist', 'artists', 'search', 'favorites'].includes(
             String(q.queryKey[0]),
-          ),
+          ) &&
+          (changed || q.state.status === 'error'),
       });
     }
     previous.current = current;

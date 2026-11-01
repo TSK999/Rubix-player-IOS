@@ -26,7 +26,7 @@ Provider keys are saved in separate OS credential-store entries, never in prefer
 
 Under Tauri's application data directory:
 
-- `library/<account-hash>/catalog.json`: account-scoped offline library and grouping state, atomically replaced, up to 128 MiB per catalog.
+- `library/<account-hash>/catalog.json`: account-scoped offline library and grouping state, atomically replaced, up to 128 MiB per catalog, at most four saved account indexes and 256 MiB total (older inactive indexes are evicted first).
 - `library-settings.json`: automatic lookup preference and per-recording offsets (up to 20,000 offsets).
 - `enrichment/metadata`, `enrichment/lyrics`, `enrichment/artwork`: bounded enrichment cache, 512 MiB total and at most 5,000 entries. Old entries are evicted first. JSON responses are limited to 4 MiB and downloaded images to 8 MiB. Images are decoded with allocation/dimension limits, resized locally and served through a narrowly scoped Tauri asset protocol.
 
