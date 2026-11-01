@@ -738,7 +738,11 @@ impl Providers {
             .acquire()
             .await
             .map_err(|_| "Metadata service stopped.")?;
-        let stale = || self.cache.image(resource).map(|p| p.to_string_lossy().into_owned());
+        let stale = || {
+            self.cache
+                .image(resource)
+                .map(|p| p.to_string_lossy().into_owned())
+        };
         if let Err(error) = self.slot(host).await {
             return stale().ok_or(error);
         }
@@ -757,9 +761,13 @@ impl Providers {
             reader.limits(limits);
             let image = reader
                 .decode()
-                .map_err(|_| "Cannot decode artwork.".to_string())?
-                .thumbnail(2560, 1440)
-                .to_rgb8();
+                .map_err(|_| "Cannot decode artwork.".to_string())?;
+            let image = if image.width() > 2560 || image.height() > 1440 {
+                image.thumbnail(2560, 1440)
+            } else {
+                image
+            };
+            let image = image.to_rgb8();
             let mut bytes = std::io::Cursor::new(Vec::new());
             image::DynamicImage::ImageRgb8(image)
                 .write_to(&mut bytes, image::ImageFormat::Jpeg)

@@ -665,7 +665,11 @@ async fn artwork_is_decoded_locally_and_failed_refresh_preserves_cached_image() 
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
     let mock = Mock::new(vec![
-        Ok(Reply { status: 200, retry_after: 0, body: png.into_inner() }),
+        Ok(Reply {
+            status: 200,
+            retry_after: 0,
+            body: png.into_inner(),
+        }),
         Err("Offline".into()),
     ]);
     let providers = Providers::with_transport(root.path().to_path_buf(), mock.clone(), false);
