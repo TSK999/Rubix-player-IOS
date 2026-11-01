@@ -1,3 +1,5 @@
+mod desktop_library;
+use desktop_library::*;
 mod credentials;
 mod desktop_files;
 use desktop_files::*;
@@ -24,6 +26,7 @@ use zeroize::Zeroizing;
 
 struct Backend {
     api: Arc<Navidrome>,
+    library: Arc<rubix_core::desktop::catalog::Library>,
     proxy: ProxyHandle,
     root: PathBuf,
     config: Mutex<Config>,
@@ -190,15 +193,14 @@ async fn api_call(
     params: Params,
     startup: Option<bool>,
 ) -> Result<Value, String> {
-    if startup.unwrap_or(false) {
-        tokio::time::timeout(Duration::from_secs(8), state.api.call(&endpoint, &params))
-            .await
-            .map_err(|_| {
-                "Loading the music library timed out. Retry from the library view.".to_string()
-            })?
-    } else {
-        state.api.call(&endpoint, &params).await
-    }
+    let (ns, session) = desktop_library::context(&state).await?;
+    let call = state.library.call(&ns, session, &endpoint, &params);
+    let result = if startup.unwrap_or(false) {
+        tokio::time::timeout(Duration::from_secs(8), call).await
+            .map_err(|_| "The library is still being organized. It will appear when indexing completes.".to_string())??
+    } else { call.await? };
+    desktop_library::check(&state, &ns).await?;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -214,7 +216,11 @@ fn save_preferences(
 
 #[tauri::command]
 async fn clear_cache(state: tauri::State<'_, Arc<Backend>>) -> Result<(), String> {
-    state.api.clear_cache().await
+    state.api.clear_cache().await?;
+    if let Ok((ns, Some(session))) = desktop_library::context(&state).await {
+        state.library.start_scan(&ns, session);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -309,7 +315,10 @@ pub fn run() {
                     config.preferences.experience.discord.clone(),
                 )
             });
+            let library = rubix_core::desktop::catalog::Library::new(root.clone(), api.clone())
+                .map_err(std::io::Error::other)?;
             app.manage(Arc::new(Backend {
+                library,
                 discord,
                 api,
                 proxy,
@@ -387,6 +396,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library_status, library_metadata, lyrics_get, library_configure,
+            library_manage, library_review, library_provider_key,
             bootstrap,
             connect_server,
             reconnect_server,

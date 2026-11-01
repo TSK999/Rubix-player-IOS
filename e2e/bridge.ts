@@ -167,6 +167,28 @@ export async function installBridge(
             snapshot.server = null;
             return;
           }
+          if (command === 'library_status') return {
+            cachedAvailable: !!snapshot.server, albumCount: 6, sourceAlbumCount: 6, trackCount: 2, refreshedAt: 1700000000,
+            reviewCount: 0, canUndo: false, automatic: localStorage.getItem('test.automatic') !== 'false',
+            scan: {running:false,operation:'',completed:0,total:0}, job:{running:false,operation:'',completed:0,total:0},
+            cache:{bytes:1024,files:1,limit:536870912}, keys:{audiodb:false,fanart:false}
+          };
+          if (command === 'library_metadata') return args.kind === 'artist' ? {
+            state:'matched', musicBrainzId:'37a5ae2a-995a-4c07-a080-8bb1947cf641',
+            biography:'A fictional biography authored for the Rubix automated test fixture.',
+            musicBrainz:{type:'Group',country:'GB',genres:[{name:'Test genre'}],aliases:[],relations:[]},
+            sources:[{provider:'MusicBrainz',url:'https://musicbrainz.org',fetchedAt:1700000000}]
+          } : {state:'unavailable',sources:[]};
+          if (command === 'lyrics_get') return {recordingKey:'0123456789abcdef0123456789abcdef', state:'synchronized',
+            lines:[{time:0,text:'First original test line'},{time:4,text:'Second original test line'},{time:8,text:'Third original test line'}],
+            plain:'',cacheState:'cached',offset:Number(localStorage.getItem('test.lyricOffset') || 0),source:{provider:'LRCLIB',url:'https://lrclib.net',fetchedAt:1700000000}};
+          if (command === 'library_configure') {
+            if(args.offset !== undefined) localStorage.setItem('test.lyricOffset',String(args.offset));
+            if(args.automatic !== undefined) localStorage.setItem('test.automatic',String(args.automatic));return;
+          }
+          if (command === 'library_manage') {w.__libraryManagement = args;return;}
+          if (command === 'library_review') return {matches:[],albums:albums.map(a => ({...a,sourceAlbumIds:[a.id]})),canUndo:false};
+          if (command === 'library_provider_key') return;
           if (command === 'clear_cache') return;
           if (command === 'update_presence') return;
           if (command === 'discord_status') return { state: 'off', detail: 'Off' };
@@ -241,7 +263,7 @@ export async function installBridge(
                 },
               };
             case 'getArtist':
-              return { artist: { id: 'artist-1', name: 'Test Artist', album: albums } };
+              return { artist: { id: 'artist-1', name: 'Test Artist', album: albums.map((a,i) => ({...a,song:i === 0 ? tracks:[]})) } };
             case 'getStarred2':
               return {
                 starred2: { album: albums.slice(0, 2), song: tracks.slice(0, 1), artist: [] },

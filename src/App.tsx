@@ -1,3 +1,5 @@
+import './platforms/desktop/library.css';
+import { DesktopLibraryRuntime, useLibraryStatus } from './platforms/desktop/library';
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { RefreshCw, X } from 'lucide-react';
@@ -23,7 +25,7 @@ import {
   Playlists,
   SearchPage,
   Tracks,
-} from './pages/Library';
+} from './platforms/desktop/Library';
 import { Settings } from './pages/Settings';
 import { NowPlaying } from './pages/NowPlaying';
 import { AudioPanel } from './components/audio/AudioPanel';
@@ -89,6 +91,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 export default function App() {
   const booting = useApp((state) => state.booting);
   const connected = useApp((state) => !!state.snapshot?.connected);
+  const libraryStatus = useLibraryStatus();
   const queueOpen = useApp((state) => state.queueOpen);
   const expanded = useApp((state) => state.expanded);
   const audioPanel = useApp((state) => state.audioPanel);
@@ -218,11 +221,12 @@ export default function App() {
   return (
     <>
       <StartupScreen />
+      <DesktopLibraryRuntime />
       <div className="application">
         {!fullscreen && <Titlebar />}
         {booting ? (
           <Loading label="Opening Rubix Player…" />
-        ) : !connected ? (
+        ) : !connected && !libraryStatus.data?.cachedAvailable ? (
           <Connect />
         ) : (
           <>
@@ -249,6 +253,8 @@ export default function App() {
                       </IconButton>
                     </div>
                   </div>
+                  {!connected && <div className="library-banner" role="status">Offline · Browsing the cached library. Reconnect in Settings to stream music.</div>}
+                  {libraryStatus.data?.scan?.running && <div className="library-banner" role="status">Organizing library · {libraryStatus.data.scan.completed} / {libraryStatus.data.scan.total || '…'} albums</div>}
                   <div className="main-content" ref={content}>
                     <ErrorBoundary key={route.page}>
                       <CurrentPage />

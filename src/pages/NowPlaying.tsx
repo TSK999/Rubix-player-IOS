@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { LyricsPanel } from '../platforms/desktop/LyricsPanel';
 import { ChevronDown, ListMusic } from 'lucide-react';
 import { usePlayback, currentTrack } from '../stores/playback';
 import { useApp } from '../stores/app';
@@ -13,6 +15,7 @@ import { SpeedPitch, ReverbControls } from '../components/audio/EffectsControls'
 import { setFullscreen } from '../services/fullscreen/controller';
 
 export function NowPlaying() {
+  const [lyrics, setLyrics] = useState(false);
   const track = usePlayback(currentTrack);
   const quality = usePlayback((state) => state.quality);
   if (!track) return null;
@@ -53,6 +56,8 @@ export function NowPlaying() {
             <Transport large />
             <VolumeControl />
           </div>
+          <button className="button secondary lyrics-toggle" aria-expanded={lyrics} onClick={() => setLyrics(!lyrics)}>Lyrics</button>
+          {lyrics && <LyricsPanel key={track.id} />}
           <div className="technical-info">
             <SpeedPitch />
             <ReverbControls />

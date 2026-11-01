@@ -8,6 +8,8 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:1420',
     viewport: { width: 1340, height: 860 },
     headless: true,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
       args: ['--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage'],

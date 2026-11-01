@@ -1,3 +1,4 @@
+import { LibrarySettings } from '../platforms/desktop/LibrarySettings';
 import { ThemeSettings } from '../components/settings/ThemeSettings';
 import { BackgroundSettings, PlayerSettings } from '../components/settings/PlayerSettings';
 import { DiscordSettings } from '../components/settings/DiscordSettings';
@@ -59,7 +60,9 @@ function Toggle({
 export function Settings() {
   const snapshot = useApp((state) => state.snapshot)!;
   const preferences = snapshot.preferences;
-  const category = useApp((state) => state.settingsCategory);
+  const currentCategory = useApp((state) => state.settingsCategory);
+  const [libraryTab, setLibraryTab] = useState(false);
+  const category = libraryTab ? 'library' : currentCategory;
   const [busy, setBusy] = useState<string>();
   const [autoStart, setAutoStart] = useState(false);
   const [autoError, setAutoError] = useState(false);
@@ -108,12 +111,14 @@ export function Settings() {
             type="button"
             role="tab"
             aria-selected={category === key}
-            onClick={() => useApp.setState({ settingsCategory: key })}
+            onClick={() => {setLibraryTab(false);useApp.setState({ settingsCategory: key });}}
           >
             {key[0].toUpperCase() + key.slice(1)}
           </button>
         ))}
+        <button type="button" role="tab" aria-selected={libraryTab} onClick={() => setLibraryTab(true)}>Library &amp; Metadata</button>
       </div>
+      {libraryTab && <LibrarySettings />}
       {error && (
         <div role="alert" className="inline-error settings-error">
           {error}

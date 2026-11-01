@@ -1,3 +1,4 @@
+import { LyricsPanel } from '../../platforms/desktop/LyricsPanel';
 import { useEffect, useRef, useState } from 'react';
 import { Minimize2, ListMusic, SlidersHorizontal, Settings2 } from 'lucide-react';
 import { useApp } from '../../stores/app';
@@ -20,11 +21,12 @@ export function FullscreenPlayer() {
     layout = fullscreen.layout,
     controls = layout.controls;
   const [hidden, setHidden] = useState(false);
+  const [lyrics, setLyrics] = useState(false);
   const root = useRef<HTMLElement>(null),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     dragging = useRef(false);
   const lock = useRef({ queue, panel });
-  lock.current = { queue, panel };
+  lock.current = { queue: queue || lyrics, panel };
   useEffect(() => {
     function schedule() {
       clearTimeout(timer.current);
@@ -110,7 +112,7 @@ export function FullscreenPlayer() {
         </div>
       </header>
       <main className="immersive-content">
-        <div className="immersive-art" onDoubleClick={() => void setFullscreen(false)}>
+        <div hidden={lyrics} className="immersive-art" onDoubleClick={() => void setFullscreen(false)}>
           <Artwork id={track?.coverArt} size={1200} eager />
         </div>
         <div className="immersive-info">
@@ -131,7 +133,9 @@ export function FullscreenPlayer() {
               </div>
             )}
           </div>
+          {lyrics && <LyricsPanel key={track?.id} />}
           <div className="immersive-tools secondary-controls">
+            <button className="button secondary" aria-expanded={lyrics} onClick={() => {setHidden(false);setLyrics(!lyrics);}}>Lyrics</button>
             {controls.queue && (
               <button
                 className="button secondary"

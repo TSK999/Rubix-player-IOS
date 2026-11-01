@@ -28,3 +28,14 @@ pub fn delete(server: &ServerConfig) -> Result<(), String> {
         ),
     }
 }
+
+// Public metadata keys use separate OS credential entries, never the music password.
+fn provider_entry(provider: &str) -> Result<keyring::Entry,String> {
+    keyring::Entry::new("com.rubix.player.metadata",provider).map_err(|_|"Secure provider key storage is unavailable.".into())
+}
+pub fn provider_load(provider:&str)->Option<String>{provider_entry(provider).ok()?.get_password().ok()}
+pub fn provider_save(provider:&str,value:&str)->Result<(),String>{
+    let entry=provider_entry(provider)?;
+    if value.is_empty(){match entry.delete_credential(){Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),Err(_)=>Err("Cannot remove this provider key.".into())}}
+    else{entry.set_password(value).map_err(|_|"Cannot save this provider key in the OS credential store.".into())}
+}

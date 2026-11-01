@@ -9,3 +9,5 @@ pub mod proxy;
 
 pub mod backgrounds;
 pub mod startup;
+
+pub mod desktop;
