@@ -127,7 +127,7 @@ impl Library {
     }
     pub async fn artist(&self,ns:&str,id:&str,keys:&Keys,refresh:bool)->Result<Value,String>{
         let cat=self.catalog(ns).await;let artist=cat.lock().await.artists.iter().find(|a|text(a,"id")==id).cloned().ok_or("Artist not found in the local library.")?;
-        let key=format!("artist:{ns}:{id}");if !refresh{if let Some(e)=self.providers.cache.get("metadata",&key){if e.expires_at>cache::now()||!self.automatic(){return Ok(e.value);}}else if !self.automatic(){return Ok(json!({"state":"disabled","sources":[]}));}}
+        let key=format!("artist:{ns}:{id}");if !refresh{if let Some(e)=self.providers.cache.get("metadata",&key){if (e.expires_at>cache::now() && ["background","portrait","banner","logo"].iter().all(|k|e.value.get(*k).and_then(Value::as_str).is_none_or(|p|std::path::Path::new(p).is_file())))||!self.automatic(){return Ok(e.value);}}else if !self.automatic(){return Ok(json!({"state":"disabled","sources":[]}));}}
         let data=self.providers.artist(&artist,keys,refresh).await?;self.providers.cache.put("metadata",&key,&cache::Entry{value:data.clone(),fetched_at:cache::now(),expires_at:cache::now()+14*86400,provider:"Artist providers".into(),source:"".into()})?;Ok(data)
     }
     pub async fn album(&self,ns:&str,id:&str,refresh:bool)->Result<Value,String>{

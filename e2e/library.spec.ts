@@ -7,7 +7,7 @@ test('desktop artist page shows attributed metadata and actual library tracks', 
   await installBridge(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Artists', exact: true }).click();
-  await page.getByRole('button', { name: 'Test Artist', exact: true }).click();
+  await page.getByRole('button', { name: 'Test Artist 6 albums', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Test Artist', exact: true })).toBeVisible();
   await expect(
     page.getByText('A fictional biography authored for the Rubix automated test fixture.').first(),

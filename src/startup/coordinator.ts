@@ -2,7 +2,13 @@ import { useStartup, type StartupPhase } from './state';
 export { useStartup, STARTUP_MESSAGES, type StartupPhase } from './state';
 import { deadline, assetsReady } from './tasks';
 import { listen } from '@tauri-apps/api/event';
-import { connection, desktopAvailable, library, queryClient } from '../services/navidrome/api';
+import {
+  connection,
+  desktopAvailable,
+  library,
+  native,
+  queryClient,
+} from '../services/navidrome/api';
 import { player } from '../services/playback/engine';
 import { useApp, messageOf } from '../stores/app';
 import { launchSettings } from './launch';
@@ -88,6 +94,22 @@ async function initialize() {
       audioInitialized = true;
     }
     if (!snapshot.connected) {
+      if (snapshot.server) {
+        const scope = `${snapshot.server.url}\n${snapshot.server.username}`;
+        // Warm the saved account's index before choosing Connect vs offline browsing.
+        // This never changes the real connection status or turns a failed ping into Ready.
+        await deadline(
+          queryClient.fetchQuery({
+            queryKey: ['desktop-library', scope],
+            queryFn: () => native('library_status'),
+            retry: false,
+            staleTime: 1000,
+          }),
+          1500,
+          'Cached library status unavailable.',
+          abort.signal,
+        ).catch(() => {});
+      }
       useApp.setState({ booting: false });
       phase(
         snapshot.restoreError ? 'connection-unavailable' : 'no-server',

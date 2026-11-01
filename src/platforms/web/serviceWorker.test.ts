@@ -5,7 +5,7 @@ import { writeDownload } from './storage';
 // Execute the shipped worker's handlers against IndexedDB and real Response/Blob.
 // This verifies offline routing without claiming a browser/device run.
 const source = readFileSync('public/sw.js', 'utf8')
-  .replace(/^import.*\n/, '')
+  .replace(/^import[^\r\n]*\r?\n/, '')
   .replace('__BUILD__', 'test')
   .replace('__ASSETS__', JSON.stringify(['/index.html', '/assets/app.js']));
 async function worker() {

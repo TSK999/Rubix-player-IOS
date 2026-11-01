@@ -1,6 +1,6 @@
 use serde::{Deserialize,Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap,BTreeSet};
+use std::collections::{BTreeMap};
 use super::{albums::{text,normalize,primary_artist},cache::hash};
 
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq)]
@@ -17,15 +17,15 @@ pub fn parse_lrc(input: &str) -> Vec<Line> {
             let tag=&rest[1..end]; rest=&rest[end+1..];
             if let Some(v)=tag.strip_prefix("offset:").and_then(|v|v.trim().parse::<i64>().ok()) { offset=v.clamp(-3600000,3600000); }
             else if let Some((m,s))=tag.split_once(':') {
-                if let (Ok(min),Ok(sec))=(m.parse::<u32>(),s.parse::<f64>()) {
+                if m.len()>=2 && m.chars().all(|c|c.is_ascii_digit()) && s.chars().all(|c|c.is_ascii_digit() || c=='.') { if let (Ok(min),Ok(sec))=(m.parse::<u32>(),s.parse::<f64>()) {
                     if min<1440 && sec.is_finite() && (0.0..60.0).contains(&sec) { stamps.push((min as f64*60.0+sec)*1000.0); }
-                }
+                }}
             }
         }
         for stamp in stamps { rows.push((stamp.round() as i64,rest.trim().to_string())); }
     }
-    let mut grouped:BTreeMap<i64,BTreeSet<String>>=BTreeMap::new();
-    for (stamp,text) in rows { grouped.entry((stamp+offset).max(0)).or_default().insert(text); }
+    let mut grouped:BTreeMap<i64,Vec<String>>=BTreeMap::new();
+    for (stamp,text) in rows {let values=grouped.entry((stamp+offset).max(0)).or_default();if !values.contains(&text){values.push(text);} }
     grouped.into_iter().map(|(ms,values)|Line { time:ms as f64/1000.0,text:values.into_iter().collect::<Vec<_>>().join("\n"),words:None }).collect()
 }
 pub fn recording_key(song: &Value, duration: f64) -> String {

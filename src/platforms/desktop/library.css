@@ -98,7 +98,7 @@
   -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  color: var(--text-secondary, #b5b3af);
+  color: var(--rubix-text-muted, #b5b3af);
 }
 .artist-biography.expanded {
   display: block;
@@ -148,7 +148,7 @@
   padding: 12px 18px;
   border: 1px solid var(--border, #363636);
   background: var(--surface, #222222);
-  color: var(--text, #f2f0ec);
+  color: var(--rubix-text, #f2f0ec);
   border-radius: 5px;
   text-decoration: none;
 }
@@ -232,7 +232,7 @@
   cursor: pointer;
 }
 .lyric-line.active {
-  color: var(--accent, #f0a63c);
+  color: var(--rubix-accent, #f0a63c);
 }
 .lyric-line.past {
   opacity: 0.65;
@@ -307,7 +307,7 @@
 .library-job progress {
   width: 100%;
   height: 3px;
-  accent-color: var(--accent, #f0a63c);
+  accent-color: var(--rubix-accent, #f0a63c);
 }
 .provider-key {
   display: flex;
@@ -353,7 +353,7 @@
   border-bottom: 1px solid var(--border, #363636);
 }
 .review-list input {
-  accent-color: var(--accent, #f0a63c);
+  accent-color: var(--rubix-accent, #f0a63c);
   width: 16px;
   height: 16px;
 }
@@ -417,4 +417,12 @@
   .lyrics-scroll {
     height: 260px;
   }
+}
+
+.artist-logo {
+  width: 150px;
+  max-height: 100px;
+  object-fit: contain;
+  align-self: center;
+  flex-shrink: 0;
 }

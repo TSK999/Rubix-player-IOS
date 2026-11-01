@@ -24,6 +24,7 @@ impl Transport for Http {
 }
 #[derive(Clone, Default)]
 pub struct Keys { pub audiodb: Option<String>, pub fanart: Option<String> }
+impl Drop for Keys {fn drop(&mut self){use zeroize::Zeroize;if let Some(v)=&mut self.audiodb{v.zeroize();}if let Some(v)=&mut self.fanart{v.zeroize();}}}
 pub struct Providers {
     pub cache: Arc<DiskCache>, transport: Arc<dyn Transport>, capacity: Semaphore,
     flights: Mutex<HashMap<String,Weak<AsyncMutex<()>>>>,
@@ -38,6 +39,10 @@ impl Providers {
     pub fn with_transport(root: std::path::PathBuf, transport: Arc<dyn Transport>, delays:bool)->Arc<Self> {
         Arc::new(Self{cache:Arc::new(DiskCache::new(root)),transport,capacity:Semaphore::new(4),flights:Mutex::new(HashMap::new()),rate:AsyncMutex::new(HashMap::new()),delays})
     }
+    fn flight(&self,key:&str)->Result<Arc<AsyncMutex<()>>,String>{
+        let mut f=self.flights.lock().map_err(|_|"Metadata service unavailable.")?;f.retain(|_,v|v.strong_count()>0);
+        if let Some(lock)=f.get(key).and_then(|l|l.upgrade()){Ok(lock)}else{let lock=Arc::new(AsyncMutex::new(()));f.insert(key.to_string(),Arc::downgrade(&lock));Ok(lock)}
+    }
     async fn slot(&self, host:&str)->Result<(),String> {
         let mut rates=self.rate.lock().await; let now=Instant::now();
         let next=rates.get(host).copied().unwrap_or(now);
@@ -49,7 +54,7 @@ impl Providers {
     pub async fn fetch(&self, provider:&str, url:Url, key:&str, ttl:u64, refresh:bool)->Result<Entry,String> {
         let cached=self.cache.get("metadata",key);
         if !refresh {if let Some(e)=&cached {if e.expires_at>cache::now(){return Ok(e.clone());}}}
-        let flight={let mut f=self.flights.lock().map_err(|_|"Metadata service unavailable.")?;f.retain(|_,v|v.strong_count()>0); if let Some(lock)=f.get(key).and_then(|l|l.upgrade()){lock}else{let lock=Arc::new(AsyncMutex::new(()));f.insert(key.to_string(),Arc::downgrade(&lock));lock}};
+        let flight=self.flight(key)?;
         let before=cache::now(); let _flight=flight.lock().await;
         if let Some(e)=self.cache.get("metadata",key){if e.expires_at>cache::now() && (!refresh||e.fetched_at>=before){return Ok(e);}}
         let _permit=self.capacity.acquire().await.map_err(|_|"Metadata service stopped.")?;
@@ -166,12 +171,14 @@ impl Providers {
             let lines=lyrics::parse_lrc(&text(&v,"syncedLyrics"));
             let fresh=json!({"recordingKey":key,"state":if v["instrumental"]==true{"instrumental"}else if !lines.is_empty(){"synchronized"}else if !text(&v,"plainLyrics").is_empty(){"plain"}else{"unavailable"},"lines":lines,"plain":text(&v,"plainLyrics"),"source":{"provider":"LRCLIB","url":format!("https://lrclib.net/api/get/{}",v["id"]),"fetchedAt":cache::now()},"cacheState":"fresh"});
             // Never downgrade valid cached synchronization to a plain result.
-            if fresh["lines"].as_array().is_none_or(|v|v.is_empty()){cached.as_ref().filter(|e|!e.value["lines"].as_array().is_none_or(|v|v.is_empty())).map(|e|e.value.clone()).unwrap_or(fresh)}else{fresh}
+            if fresh["lines"].as_array().is_none_or(|v|v.is_empty()){cached.as_ref().filter(|e|!e.value["lines"].as_array().is_none_or(|v|v.is_empty()) || !text(&e.value,"plain").is_empty()).map(|e|e.value.clone()).unwrap_or(fresh)}else{fresh}
         }else if let Some(cached)=&cached{let mut v=cached.value.clone();v["cacheState"]=json!("stale");v}else{json!({"recordingKey":key,"state":"unavailable","lines":[],"plain":"","cacheState":"missing"})};
         if let Some(error)=failure{value["warning"]=json!(error);}
         self.cache.put("lyrics",&key,&Entry{value:value.clone(),fetched_at:cache::now(),expires_at:cache::now()+7*86400,provider:"LRCLIB".into(),source:"https://lrclib.net".into()})?;Ok(value)
     }
     pub async fn artwork(&self, resource:&str, refresh:bool)->Result<String,String> {
+        if !refresh{if let Some(path)=self.cache.image(resource){return Ok(path.to_string_lossy().into_owned());}}
+        let flight=self.flight(&format!("image:{}",cache::hash(resource)))?;let _flight=flight.lock().await;
         if !refresh{if let Some(path)=self.cache.image(resource){return Ok(path.to_string_lossy().into_owned());}}
         let url=Url::parse(resource).map_err(|_|"Invalid artwork URL.".to_string())?;
         let host=url.host_str().unwrap_or("");if url.scheme()!="https"||!url.username().is_empty()||url.password().is_some()||!(["theaudiodb.com","fanart.tv"].iter().any(|allowed|host==*allowed||host.ends_with(&format!(".{allowed}")))){return Err("Artwork host is not allowed.".into());}

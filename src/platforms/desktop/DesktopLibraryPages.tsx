@@ -157,7 +157,7 @@ export function ArtistDetail({ id }: { id: string }) {
   const popular = tracks.some((t) => (t.playCount ?? 0) > 0);
   if (query.isPending) return <Loading label="Loading artist…" />;
   if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />;
-  const background = artworkSource(enrichment?.background),
+  const background = artworkSource(enrichment?.background || enrichment?.banner),
     portrait = artworkSource(enrichment?.portrait);
   const genres = [
     ...new Set([
@@ -180,6 +180,9 @@ export function ArtistDetail({ id }: { id: string }) {
         )}
         <div className="artist-shade" />
         <div className="artist-hero-content">
+          {!portrait && enrichment?.logo && (
+            <img className="artist-logo" src={artworkSource(enrichment.logo)} alt="" />
+          )}
           {portrait && <img className="artist-portrait" src={portrait} alt="" />}
           <div>
             <p className="eyebrow">Library artist</p>
