@@ -6,6 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all
+      - run: cargo test -p rubix-core --locked --lib
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Formatted-desktop-Rust-${{ github.sha }}
+          path: |
+            crates/rubix-core/src/desktop/
+            crates/rubix-core/src/lib.rs
+            src-tauri/src/desktop_library.rs
+            src-tauri/src/lib.rs
+            src-tauri/src/credentials.rs
   desktop-ui:
     runs-on: ubuntu-latest
     steps:

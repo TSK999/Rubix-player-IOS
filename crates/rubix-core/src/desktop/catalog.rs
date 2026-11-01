@@ -121,7 +121,7 @@ impl Library {
         }
         if endpoint=="getAlbumList2" && params.iter().any(|(k,v)|k=="type"&&["recent","frequent"].contains(&v.as_str())) {
             let mode=params.iter().find(|(k,_)|k=="type").map(|(_,v)|v.clone()).unwrap_or_default();
-            if let Some(session)=&session {let mut all=Vec::new();let mut seen=BTreeSet::new();for page in 0..2000{let data=self.api.json_with(session,endpoint,&vec![("type".into(),mode.clone()),("size".into(),"500".into()),("offset".into(),(page*500).to_string())]).await;let Ok(data)=data else{break};let items=data.pointer("/albumList2/album").and_then(Value::as_array).cloned().unwrap_or_default();let count=items.len();for a in items{let id=text(&a,"id");if seen.insert(id.clone()){all.push(id);}}if count<500{break;}}if !all.is_empty(){let mut c=cat.lock().await;c.ranks.insert(mode.clone(),all);self.persist(ns,&c).await?;}}
+            if let Some(session)=&session {let mut all=Vec::new();let mut complete=false;let mut seen=BTreeSet::new();for page in 0..2000{let data=self.api.json_with(session,endpoint,&vec![("type".into(),mode.clone()),("size".into(),"500".into()),("offset".into(),(page*500).to_string())]).await;let Ok(data)=data else{break};let items=data.pointer("/albumList2/album").and_then(Value::as_array).cloned().unwrap_or_default();let count=items.len();for a in items{let id=text(&a,"id");if seen.insert(id.clone()){all.push(id);}}if count<500{complete=true;break;}}if complete{let mut c=cat.lock().await;c.ranks.insert(mode.clone(),all);self.persist(ns,&c).await?;}}
             let c=cat.lock().await;let mut seen=BTreeSet::new();let albums=c.ranks.get(&mode).into_iter().flatten().filter_map(|id|c.album(id)).filter(|a|seen.insert(text(a,"id"))).collect::<Vec<_>>();
             let param=|k:&str,default:usize|params.iter().find(|(key,_)|key==k).and_then(|(_,v)|v.parse::<usize>().ok()).unwrap_or(default);return Ok(json!({"albumList2":{"album":albums.into_iter().skip(param("offset",0)).take(param("size",60).min(500)).collect::<Vec<_>>()}}));
         }
@@ -135,8 +135,16 @@ impl Library {
         atomic_json(&self.root.join("library-settings.json"),&next,2*1024*1024)?;*settings=next;Ok(())
     }
     pub async fn artist(&self,ns:&str,id:&str,keys:&Keys,refresh:bool)->Result<Value,String>{
-        let cat=self.catalog(ns).await;let artist=cat.lock().await.artists.iter().find(|a|text(a,"id")==id).cloned().ok_or("Artist not found in the local library.")?;
+        let cat=self.catalog(ns).await;let mut artist=cat.lock().await.artists.iter().find(|a|text(a,"id")==id).cloned().ok_or("Artist not found in the local library.")?;
         let key=format!("artist:{ns}:{id}");if !refresh{if let Some(e)=self.providers.cache.get("metadata",&key){if (e.expires_at>cache::now() && ["background","portrait","banner","logo"].iter().all(|k|e.value.get(*k).and_then(Value::as_str).is_none_or(|p|std::path::Path::new(p).is_file())))||!self.automatic(){return Ok(e.value);}}else if !self.automatic(){return Ok(json!({"state":"disabled","sources":[]}));}}
+        // Some servers expose MusicBrainz IDs only on getArtist, not getArtists.
+        // Consult the existing authenticated client before performing public text search.
+        if refresh || (text(&artist,"musicBrainzId").is_empty() && text(&artist,"musicBrainzArtistId").is_empty()) {
+            if let Ok(session)=self.api.current().await {if session.namespace()==ns {if let Ok(data)=self.api.json_with(&session,"getArtist",&vec![("id".into(),id.into())]).await {
+                if let Some(details)=data.get("artist").and_then(Value::as_object){for (key,value) in details {if !["album","albumCount"].contains(&key.as_str()){artist[key]=value.clone();}}}
+                let mut c=cat.lock().await;if let Some(saved)=c.artists.iter_mut().find(|a|text(a,"id")==id){*saved=artist.clone();}self.persist(ns,&c).await?;
+            }}}
+        }
         let data=self.providers.artist(&artist,keys,refresh).await?;self.providers.cache.put("metadata",&key,&cache::Entry{value:data.clone(),fetched_at:cache::now(),expires_at:cache::now()+14*86400,provider:"Artist providers".into(),source:"".into()})?;Ok(data)
     }
     pub async fn album(&self,ns:&str,id:&str,refresh:bool)->Result<Value,String>{
