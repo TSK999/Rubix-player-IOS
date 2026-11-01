@@ -1,5 +1,7 @@
 # Desktop library, metadata and lyrics
 
+Windows desktop release: **0.4.0**. The desktop package/installer version is advanced so it upgrades existing 0.3.0 installations. The shared frontend package, iOS app and PWA remain at their existing 0.3.0 version.
+
 The Windows desktop client keeps a logical catalog alongside the authenticated Navidrome client. iOS and the PWA retain their own existing library adapters and UI. No music file, tag, server database or read-only music mount is modified.
 
 ## Grouping and identity

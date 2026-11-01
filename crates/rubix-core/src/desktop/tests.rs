@@ -692,7 +692,10 @@ fn changed_source_tags_invalidate_cached_release_identity_but_favorites_do_not()
     let mut refreshed = original.clone();
     refreshed["starred"] = json!("saved");
     copy_verified_identity(&verified, &mut refreshed);
-    assert_eq!(refreshed["musicBrainzReleaseId"], verified["musicBrainzReleaseId"]);
+    assert_eq!(
+        refreshed["musicBrainzReleaseId"],
+        verified["musicBrainzReleaseId"]
+    );
     for field in ["name", "edition", "musicBrainzId"] {
         let mut changed = original.clone();
         changed[field] = json!("Changed source metadata");

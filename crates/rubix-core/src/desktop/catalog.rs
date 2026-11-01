@@ -720,7 +720,11 @@ impl Library {
             .await
             .album(id)
             .ok_or("Album not found in the local library.")?;
-        let key = format!("album:{ns}:{}:{}", text(&album, "id"), source_fingerprint(&album));
+        let key = format!(
+            "album:{ns}:{}:{}",
+            text(&album, "id"),
+            source_fingerprint(&album)
+        );
         if !refresh {
             if let Some(e) = self.providers.cache.get("metadata", &key) {
                 if e.expires_at > cache::now() || !self.automatic() {

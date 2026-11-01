@@ -87,7 +87,7 @@ pub struct Providers {
 impl Providers {
     pub fn new(root: std::path::PathBuf) -> Result<Arc<Self>, String> {
         let client = reqwest::Client::builder()
-            .user_agent("RubixPlayer/0.3.0 (+https://github.com/TSK999)")
+            .user_agent("RubixPlayer/0.4.0 (+https://github.com/TSK999)")
             .timeout(Duration::from_secs(12))
             .connect_timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
@@ -807,7 +807,8 @@ pub fn release_matches(album: &Value, release: &Value, tracks_required: bool) ->
         return false;
     }
     let a = albums::normalize(&albums::album_artist(album));
-    let trusted_inference = tracks_required && album["albumArtistInferred"] == true
+    let trusted_inference = tracks_required
+        && album["albumArtistInferred"] == true
         && albums::explicit_release(album).or_else(|| albums::mbid(&text(album, "musicBrainzId")))
             == albums::mbid(&text(release, "id"))
         && albums::mbid(&text(release, "id")).is_some();

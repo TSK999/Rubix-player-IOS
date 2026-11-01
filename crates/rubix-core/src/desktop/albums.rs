@@ -128,10 +128,33 @@ fn fallback(value: &Value) -> String {
 pub fn source_fingerprint(album: &Value) -> String {
     let mut tracks: Vec<_> = array(album, "song")
         .into_iter()
-        .map(|s| json!([text(s,"id"),text(s,"title"),text(s,"artist"),text(s,"musicBrainzId"),s["discNumber"],s["track"],s["duration"]]))
+        .map(|s| {
+            json!([
+                text(s, "id"),
+                text(s, "title"),
+                text(s, "artist"),
+                text(s, "musicBrainzId"),
+                s["discNumber"],
+                s["track"],
+                s["duration"]
+            ])
+        })
         .collect();
     tracks.sort_by_key(Value::to_string);
-    hash(&json!([text(album,"name"),album_artist(album),album["year"],text(album,"albumVersion"),text(album,"version"),text(album,"releaseComment"),text(album,"edition"),text(album,"musicBrainzId"),tracks]).to_string())
+    hash(
+        &json!([
+            text(album, "name"),
+            album_artist(album),
+            album["year"],
+            text(album, "albumVersion"),
+            text(album, "version"),
+            text(album, "releaseComment"),
+            text(album, "edition"),
+            text(album, "musicBrainzId"),
+            tracks
+        ])
+        .to_string(),
+    )
 }
 pub fn copy_verified_identity(old: &Value, next: &mut Value) {
     if source_fingerprint(old) != source_fingerprint(next) {
@@ -142,7 +165,13 @@ pub fn copy_verified_identity(old: &Value, next: &mut Value) {
             return;
         }
     }
-    for key in ["verifiedReleaseId", "musicBrainzReleaseId", "releaseGroupId", "releaseType", "enrichedAlbumArtist"] {
+    for key in [
+        "verifiedReleaseId",
+        "musicBrainzReleaseId",
+        "releaseGroupId",
+        "releaseType",
+        "enrichedAlbumArtist",
+    ] {
         if next.get(key).is_none() {
             if let Some(value) = old.get(key) {
                 next[key] = value.clone();
@@ -262,15 +291,24 @@ impl Catalog {
             {
                 album["created"] = json!(created);
             }
-            let inferred = text(&album, "albumArtist").is_empty() && array(&album, "albumArtists").is_empty();
+            let inferred =
+                text(&album, "albumArtist").is_empty() && array(&album, "albumArtists").is_empty();
             let artist = if inferred {
-                sources.iter().map(|s| text(s, "enrichedAlbumArtist")).find(|s| !s.is_empty()).unwrap_or_else(|| album_artist(&album))
+                sources
+                    .iter()
+                    .map(|s| text(s, "enrichedAlbumArtist"))
+                    .find(|s| !s.is_empty())
+                    .unwrap_or_else(|| album_artist(&album))
             } else {
                 album_artist(&album)
             };
             album["albumArtistInferred"] = json!(inferred);
             if album["year"].as_u64().unwrap_or(0) == 0 {
-                if let Some(year) = sources.iter().filter_map(|s| s["year"].as_u64()).find(|y| *y > 0) {
+                if let Some(year) = sources
+                    .iter()
+                    .filter_map(|s| s["year"].as_u64())
+                    .find(|y| *y > 0)
+                {
                     album["year"] = json!(year);
                 }
             }
