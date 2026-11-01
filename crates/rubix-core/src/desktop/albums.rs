@@ -124,6 +124,32 @@ fn fallback(value: &Value) -> String {
     }
     format!("tags:{title}|{artist}|{year}|{edition}")
 }
+// Cache identity follows meaningful source tags, never favorite/play-count changes.
+pub fn source_fingerprint(album: &Value) -> String {
+    let mut tracks: Vec<_> = array(album, "song")
+        .into_iter()
+        .map(|s| json!([text(s,"id"),text(s,"title"),text(s,"artist"),text(s,"musicBrainzId"),s["discNumber"],s["track"],s["duration"]]))
+        .collect();
+    tracks.sort_by_key(Value::to_string);
+    hash(&json!([text(album,"name"),album_artist(album),album["year"],text(album,"albumVersion"),text(album,"version"),text(album,"releaseComment"),text(album,"edition"),text(album,"musicBrainzId"),tracks]).to_string())
+}
+pub fn copy_verified_identity(old: &Value, next: &mut Value) {
+    if source_fingerprint(old) != source_fingerprint(next) {
+        return;
+    }
+    if let Some(release) = explicit_release(next) {
+        if Some(release) != explicit_release(old) {
+            return;
+        }
+    }
+    for key in ["verifiedReleaseId", "musicBrainzReleaseId", "releaseGroupId", "releaseType"] {
+        if next.get(key).is_none() {
+            if let Some(value) = old.get(key) {
+                next[key] = value.clone();
+            }
+        }
+    }
+}
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Overrides {

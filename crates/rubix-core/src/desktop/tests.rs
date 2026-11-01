@@ -683,3 +683,25 @@ async fn artwork_is_decoded_locally_and_failed_refresh_preserves_cached_image() 
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(*mock.calls.lock().unwrap(), 2);
 }
+
+#[test]
+fn changed_source_tags_invalidate_cached_release_identity_but_favorites_do_not() {
+    let original = album("a", "One");
+    let mut verified = original.clone();
+    verified["musicBrainzReleaseId"] = json!("37a5ae2a-995a-4c07-a080-8bb1947cf641");
+    let mut refreshed = original.clone();
+    refreshed["starred"] = json!("saved");
+    copy_verified_identity(&verified, &mut refreshed);
+    assert_eq!(refreshed["musicBrainzReleaseId"], verified["musicBrainzReleaseId"]);
+    for field in ["name", "edition", "musicBrainzId"] {
+        let mut changed = original.clone();
+        changed[field] = json!("Changed source metadata");
+        copy_verified_identity(&verified, &mut changed);
+        assert!(changed.get("musicBrainzReleaseId").is_none());
+        assert_ne!(source_fingerprint(&original), source_fingerprint(&changed));
+    }
+    let mut changed = original.clone();
+    changed["song"][0]["title"] = json!("A different recording");
+    copy_verified_identity(&verified, &mut changed);
+    assert!(changed.get("musicBrainzReleaseId").is_none());
+}

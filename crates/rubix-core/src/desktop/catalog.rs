@@ -1,5 +1,5 @@
 use super::{
-    albums::{text, Catalog},
+    albums::{copy_verified_identity, source_fingerprint, text, Catalog},
     cache::{self, atomic_json, read_json},
     providers::{Keys, Providers},
 };
@@ -310,18 +310,7 @@ impl Library {
         // Retain independently verified identities across server-only refreshes.
         for album in &mut raw {
             if let Some(old) = next.raw.iter().find(|a| text(a, "id") == text(album, "id")) {
-                for key in [
-                    "verifiedReleaseId",
-                    "musicBrainzReleaseId",
-                    "releaseGroupId",
-                    "releaseType",
-                ] {
-                    if let Some(v) = old.get(key) {
-                        if album.get(key).is_none() {
-                            album[key] = v.clone();
-                        }
-                    }
-                }
+                copy_verified_identity(old, album);
             }
         }
         next.raw = raw;
@@ -661,7 +650,7 @@ impl Library {
             .find(|a| text(a, "id") == id)
             .cloned()
             .ok_or("Artist not found in the local library.")?;
-        let key = format!("artist:{ns}:{id}");
+        let key = format!("artist:{ns}:{id}:{}", cache::hash(&text(&artist, "name")));
         if !refresh {
             if let Some(e) = self.providers.cache.get("metadata", &key) {
                 if (e.expires_at > cache::now()
@@ -731,7 +720,7 @@ impl Library {
             .await
             .album(id)
             .ok_or("Album not found in the local library.")?;
-        let key = format!("album:{ns}:{}", text(&album, "id"));
+        let key = format!("album:{ns}:{}:{}", text(&album, "id"), source_fingerprint(&album));
         if !refresh {
             if let Some(e) = self.providers.cache.get("metadata", &key) {
                 if e.expires_at > cache::now() || !self.automatic() {
