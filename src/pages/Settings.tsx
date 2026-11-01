@@ -111,12 +111,22 @@ export function Settings() {
             type="button"
             role="tab"
             aria-selected={category === key}
-            onClick={() => {setLibraryTab(false);useApp.setState({ settingsCategory: key });}}
+            onClick={() => {
+              setLibraryTab(false);
+              useApp.setState({ settingsCategory: key });
+            }}
           >
             {key[0].toUpperCase() + key.slice(1)}
           </button>
         ))}
-        <button type="button" role="tab" aria-selected={libraryTab} onClick={() => setLibraryTab(true)}>Library &amp; Metadata</button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={libraryTab}
+          onClick={() => setLibraryTab(true)}
+        >
+          Library &amp; Metadata
+        </button>
       </div>
       {libraryTab && <LibrarySettings />}
       {error && (

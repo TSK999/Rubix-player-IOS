@@ -60,8 +60,11 @@ export function DesktopTrackTable({
     return rows;
   }, [tracks, sort]);
   const height = compact ? 44 : 56;
-  const hasDiscs = showDiscs && new Set(rows.map(r => r.track.discNumber || 1)).size > 1;
-  const discHeader = (i: number) => hasDiscs && !sort && (i === 0 || (rows[i-1].track.discNumber || 1) !== (rows[i].track.discNumber || 1));
+  const hasDiscs = showDiscs && new Set(rows.map((r) => r.track.discNumber || 1)).size > 1;
+  const discHeader = (i: number) =>
+    hasDiscs &&
+    !sort &&
+    (i === 0 || (rows[i - 1].track.discNumber || 1) !== (rows[i].track.discNumber || 1));
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parent.current,
@@ -195,81 +198,86 @@ export function DesktopTrackTable({
             const active = currentId === track.id;
             return (
               <Fragment key={`${track.id}:${row.index}`}>
-              {discHeader(row.index) && <div className="disc-separator" style={{position:'absolute',top:row.start}}>Disc {track.discNumber || 1}</div>}
-              <div
-                key={row.key}
-                role="row"
-                aria-rowindex={row.index + 2}
-                tabIndex={0}
-                className={`track-row track-columns ${active ? 'current-track' : ''}`}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height,
-                  transform: `translateY(${row.start + (discHeader(row.index) ? 36 : 0)}px)`,
-                }}
-                onDoubleClick={() => play(row.index)}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  if (event.key === 'Enter') play(row.index);
-                  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-                    event.preventDefault();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenu({ x: rect.right - 220, y: rect.top, track, index: row.index });
-                  }
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setMenu({ x: event.clientX, y: event.clientY, track, index: row.index });
-                }}
-              >
-                <div role="cell" className="track-number">
-                  <span>
-                    {active && playing ? (
-                      <AudioLines size={15} />
-                    ) : numbered ? (
-                      (track.track ?? row.index + 1)
-                    ) : (
-                      row.index + 1
-                    )}
-                  </span>
-                  <button aria-label={`Play ${track.title}`} onClick={() => play(row.index)}>
-                    <Play size={14} fill="currentColor" />
-                  </button>
-                </div>
-                <div role="cell" className="track-title">
-                  {!numbered && <Artwork id={track.coverArt} size={96} />}
-                  <span title={track.title}>{track.title}</span>
-                  {track.starred && (
-                    <Heart size={11} fill="currentColor" className="favorite-dot" />
-                  )}
-                </div>
-                <div role="cell" className="ellipsis secondary-text">
-                  {track.artist || 'Unknown artist'}
-                </div>
-                <div role="cell" className="ellipsis secondary-text">
-                  {track.album || '—'}
-                </div>
-                <div role="cell" className="format-label">
-                  {track.suffix?.toUpperCase() || '—'}
-                </div>
-                <div role="cell" className="duration">
-                  {formatTime(track.duration)}
-                </div>
-                <div role="cell">
-                  <IconButton
-                    label={`Actions for ${track.title}`}
-                    onClick={(event) => {
+                {discHeader(row.index) && (
+                  <div className="disc-separator" style={{ position: 'absolute', top: row.start }}>
+                    Disc {track.discNumber || 1}
+                  </div>
+                )}
+                <div
+                  key={row.key}
+                  role="row"
+                  aria-rowindex={row.index + 2}
+                  tabIndex={0}
+                  className={`track-row track-columns ${active ? 'current-track' : ''}`}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height,
+                    transform: `translateY(${row.start + (discHeader(row.index) ? 36 : 0)}px)`,
+                  }}
+                  onDoubleClick={() => play(row.index)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter') play(row.index);
+                    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                      event.preventDefault();
                       const rect = event.currentTarget.getBoundingClientRect();
-                      setMenu({ x: rect.left, y: rect.bottom, track, index: row.index });
-                    }}
-                  >
-                    <MoreHorizontal size={16} />
-                  </IconButton>
+                      setMenu({ x: rect.right - 220, y: rect.top, track, index: row.index });
+                    }
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ x: event.clientX, y: event.clientY, track, index: row.index });
+                  }}
+                >
+                  <div role="cell" className="track-number">
+                    <span>
+                      {active && playing ? (
+                        <AudioLines size={15} />
+                      ) : numbered ? (
+                        (track.track ?? row.index + 1)
+                      ) : (
+                        row.index + 1
+                      )}
+                    </span>
+                    <button aria-label={`Play ${track.title}`} onClick={() => play(row.index)}>
+                      <Play size={14} fill="currentColor" />
+                    </button>
+                  </div>
+                  <div role="cell" className="track-title">
+                    {!numbered && <Artwork id={track.coverArt} size={96} />}
+                    <span title={track.title}>{track.title}</span>
+                    {track.starred && (
+                      <Heart size={11} fill="currentColor" className="favorite-dot" />
+                    )}
+                  </div>
+                  <div role="cell" className="ellipsis secondary-text">
+                    {track.artist || 'Unknown artist'}
+                  </div>
+                  <div role="cell" className="ellipsis secondary-text">
+                    {track.album || '—'}
+                  </div>
+                  <div role="cell" className="format-label">
+                    {track.suffix?.toUpperCase() || '—'}
+                  </div>
+                  <div role="cell" className="duration">
+                    {formatTime(track.duration)}
+                  </div>
+                  <div role="cell">
+                    <IconButton
+                      label={`Actions for ${track.title}`}
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setMenu({ x: rect.left, y: rect.bottom, track, index: row.index });
+                      }}
+                    >
+                      <MoreHorizontal size={16} />
+                    </IconButton>
+                  </div>
                 </div>
-              </div></Fragment>
+              </Fragment>
             );
           })}
         </div>

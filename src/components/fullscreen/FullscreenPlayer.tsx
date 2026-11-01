@@ -112,7 +112,11 @@ export function FullscreenPlayer() {
         </div>
       </header>
       <main className="immersive-content">
-        <div hidden={lyrics} className="immersive-art" onDoubleClick={() => void setFullscreen(false)}>
+        <div
+          hidden={lyrics}
+          className="immersive-art"
+          onDoubleClick={() => void setFullscreen(false)}
+        >
           <Artwork id={track?.coverArt} size={1200} eager />
         </div>
         <div className="immersive-info">
@@ -135,7 +139,16 @@ export function FullscreenPlayer() {
           </div>
           {lyrics && <LyricsPanel key={track?.id} />}
           <div className="immersive-tools secondary-controls">
-            <button className="button secondary" aria-expanded={lyrics} onClick={() => {setHidden(false);setLyrics(!lyrics);}}>Lyrics</button>
+            <button
+              className="button secondary"
+              aria-expanded={lyrics}
+              onClick={() => {
+                setHidden(false);
+                setLyrics(!lyrics);
+              }}
+            >
+              Lyrics
+            </button>
             {controls.queue && (
               <button
                 className="button secondary"

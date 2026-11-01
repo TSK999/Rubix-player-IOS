@@ -56,7 +56,13 @@ export function NowPlaying() {
             <Transport large />
             <VolumeControl />
           </div>
-          <button className="button secondary lyrics-toggle" aria-expanded={lyrics} onClick={() => setLyrics(!lyrics)}>Lyrics</button>
+          <button
+            className="button secondary lyrics-toggle"
+            aria-expanded={lyrics}
+            onClick={() => setLyrics(!lyrics)}
+          >
+            Lyrics
+          </button>
           {lyrics && <LyricsPanel key={track.id} />}
           <div className="technical-info">
             <SpeedPitch />

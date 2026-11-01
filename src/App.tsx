@@ -25,7 +25,7 @@ import {
   Playlists,
   SearchPage,
   Tracks,
-} from './platforms/desktop/Library';
+} from './platforms/desktop/DesktopLibraryPages';
 import { Settings } from './pages/Settings';
 import { NowPlaying } from './pages/NowPlaying';
 import { AudioPanel } from './components/audio/AudioPanel';
@@ -253,8 +253,17 @@ export default function App() {
                       </IconButton>
                     </div>
                   </div>
-                  {!connected && <div className="library-banner" role="status">Offline · Browsing the cached library. Reconnect in Settings to stream music.</div>}
-                  {libraryStatus.data?.scan?.running && <div className="library-banner" role="status">Organizing library · {libraryStatus.data.scan.completed} / {libraryStatus.data.scan.total || '…'} albums</div>}
+                  {!connected && (
+                    <div className="library-banner" role="status">
+                      Offline · Browsing the cached library. Reconnect in Settings to stream music.
+                    </div>
+                  )}
+                  {libraryStatus.data?.scan?.running && (
+                    <div className="library-banner" role="status">
+                      Organizing library · {libraryStatus.data.scan.completed} /{' '}
+                      {libraryStatus.data.scan.total || '…'} albums
+                    </div>
+                  )}
                   <div className="main-content" ref={content}>
                     <ErrorBoundary key={route.page}>
                       <CurrentPage />
