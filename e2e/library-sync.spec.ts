@@ -45,8 +45,8 @@ test('refresh awaits fresh data, shows both Unicode Frozy releases and retains p
     .evaluateAll((images) => images.map((i) => i.getAttribute('src') || ''));
   expect(covers.some((s) => s.includes('/cover/frozy-pink?'))).toBe(true);
   expect(covers.some((s) => s.includes('/cover/frozy-blue?'))).toBe(true);
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Search music' }).fill('Frozy');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('textbox', { name: 'Search music' }).fill('Frozy');
   await expect(page.getByRole('button', { name: 'Open kompa pasión', exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Open Kompa (Rarin Version)', exact: true }),
@@ -63,7 +63,7 @@ test('cache clear reports the actual error and retries successfully without clea
   await installBridge(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Library & Metadata', exact: true }).click();
+  await page.getByRole('tab', { name: 'Library & Metadata', exact: true }).click();
   await page.evaluate(() => {
     (window as any).__syncFailure = 'Cannot clear artwork cache: file is locked (os error 32)';
   });

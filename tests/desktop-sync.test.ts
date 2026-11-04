@@ -150,6 +150,8 @@ it('updates cover URLs for changed embedded artwork and restores the revision on
   const revision = useApp.getState().artworkRevision;
   await applyLibraryRevision(currentLibraryScope(), 0);
   expect(useApp.getState().artworkRevision).toBe(revision);
+  await applyLibraryRevision(currentLibraryScope(), 0, true);
+  expect(useApp.getState().artworkRevision).toBe(revision);
 });
 it('does not apply a completed response to a different active account', async () => {
   const pending = deferred<ReturnType<typeof receipt>>();

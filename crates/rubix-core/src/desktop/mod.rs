@@ -4,6 +4,6 @@ pub mod catalog;
 pub mod lyrics;
 pub mod providers;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod tests;

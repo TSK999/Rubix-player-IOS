@@ -14,16 +14,14 @@ beforeEach(async () => {
   vi.stubEnv('VITE_PLATFORM', 'ios');
   mocks.bridge = iosBridge();
   const app = await import('../src/stores/app');
-  app.useApp
-    .getState()
-    .applySnapshot({
-      preferences: iosBootstrap().preferences as import('../src/types/app').Preferences,
-      connected: false,
-      server: null,
-      mediaBaseUrl: '',
-      version: '0.3.0',
-      restoreError: null,
-    });
+  app.useApp.getState().applySnapshot({
+    preferences: iosBootstrap().preferences as import('../src/types/app').Preferences,
+    connected: false,
+    server: null,
+    mediaBaseUrl: '',
+    version: '0.3.0',
+    restoreError: null,
+  });
   Controls = (await import('../src/platforms/ios/AudioControls')).NativeAudioControls;
 });
 afterEach(() => {

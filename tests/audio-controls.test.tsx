@@ -183,12 +183,10 @@ it('keeps proposed metadata and reports artwork decoding failure before native e
   vi.mocked(library.song).mockResolvedValue(coveredTrack);
   vi.stubGlobal(
     'fetch',
-    vi
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        blob: async () => new Blob(['unsupported artwork'], { type: 'image/svg+xml' }),
-      }),
+    vi.fn().mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(['unsupported artwork'], { type: 'image/svg+xml' }),
+    }),
   );
   vi.stubGlobal(
     'createImageBitmap',

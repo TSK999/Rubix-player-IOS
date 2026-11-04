@@ -56,10 +56,11 @@ export function applyLibraryRevision(
 ): Promise<void> {
   if (!scope || currentLibraryScope() !== scope) return Promise.resolve();
   const old = applied.get(scope);
-  if (old && old.revision >= revision && !force) return old.work;
+  if (old && (old.revision > revision || (old.revision === revision && !force))) return old.work;
   const work = (async () => {
     await queryClient.cancelQueries({ predicate: libraryQuery });
     if (currentLibraryScope() !== scope) return;
+    if ((applied.get(scope)?.revision ?? revision) > revision) return;
     clearPalettes();
     const artwork = Math.max(Date.now(), useApp.getState().artworkRevision + 1);
     try {

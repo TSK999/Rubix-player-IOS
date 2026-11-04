@@ -43,13 +43,44 @@ pub struct Progress {
     pub generation: u64,
 }
 #[derive(Clone, Debug, Serialize)]
-#[serde(rename_all="camelCase")]
-pub struct SyncReceipt {pub fresh: bool,pub sync_revision:u64,pub albums:usize,pub source_albums:usize,pub tracks:u64,pub completed_at:u64}
-fn preserve_favorites(old:&Catalog,next:&mut Catalog) {
-    fn flag(old:&Value,new:&mut Value){if let Some(v)=old.get("starred"){new["starred"]=v.clone();}else{new.as_object_mut().unwrap().remove("starred");}}
-    for album in &mut next.raw {if let Some(before)=old.raw.iter().find(|a|text(a,"id")==text(album,"id")){flag(before,album);}
-        if let Some(songs)=album["song"].as_array_mut(){for song in songs{if let Some(before)=old.song(&text(song,"id")){flag(&before,song);}}}}
-    for artist in &mut next.artists {if let Some(before)=old.artists.iter().find(|a|text(a,"id")==text(artist,"id")){flag(before,artist);}}
+#[serde(rename_all = "camelCase")]
+pub struct SyncReceipt {
+    pub fresh: bool,
+    pub sync_revision: u64,
+    pub albums: usize,
+    pub source_albums: usize,
+    pub tracks: u64,
+    pub completed_at: u64,
+}
+fn preserve_favorites(old: &Catalog, next: &mut Catalog) {
+    fn flag(old: &Value, new: &mut Value) {
+        if let Some(v) = old.get("starred") {
+            new["starred"] = v.clone();
+        } else {
+            new.as_object_mut().unwrap().remove("starred");
+        }
+    }
+    for album in &mut next.raw {
+        if let Some(before) = old.raw.iter().find(|a| text(a, "id") == text(album, "id")) {
+            flag(before, album);
+        }
+        if let Some(songs) = album["song"].as_array_mut() {
+            for song in songs {
+                if let Some(before) = old.song(&text(song, "id")) {
+                    flag(&before, song);
+                }
+            }
+        }
+    }
+    for artist in &mut next.artists {
+        if let Some(before) = old
+            .artists
+            .iter()
+            .find(|a| text(a, "id") == text(artist, "id"))
+        {
+            flag(before, artist);
+        }
+    }
 }
 struct Scan {
     progress: Progress,
@@ -154,96 +185,214 @@ impl Library {
         .await
         .map_err(|_| "Library cache writer stopped.".to_string())?
     }
-    pub async fn ensure(self: &Arc<Self>, ns: &str, session: Option<Session>, force: bool) -> Result<Arc<AsyncMutex<Catalog>>, String> {
+    pub async fn ensure(
+        self: &Arc<Self>,
+        ns: &str,
+        session: Option<Session>,
+        force: bool,
+    ) -> Result<Arc<AsyncMutex<Catalog>>, String> {
         let cat = self.catalog(ns).await;
         let ready = cat.lock().await.refreshed_at > 0;
         if force {
-            self.synchronize(ns, session.ok_or("Reconnect to Navidrome before synchronizing.")?, false).await?;
+            self.synchronize(
+                ns,
+                session.ok_or("Reconnect to Navidrome before synchronizing.")?,
+                false,
+            )
+            .await?;
         } else if let Some(session) = session {
-            let first_this_launch = self.scans.lock().map_err(|_| "Library index unavailable.")?.get(ns).is_none();
+            let first_this_launch = self
+                .scans
+                .lock()
+                .map_err(|_| "Library index unavailable.")?
+                .get(ns)
+                .is_none();
             if !ready || first_this_launch {
                 let (ticket, _) = self.request_scan(ns, session, false, false);
                 // Hydrate cached data immediately, but always check the server once
                 // per launch. Initial empty libraries wait for real server data.
-                if !ready { Self::wait_for_scan(ticket).await?; }
+                if !ready {
+                    Self::wait_for_scan(ticket).await?;
+                }
             }
         } else if !ready {
             return Err("No cached library is available. Connect to Navidrome first.".into());
         }
         Ok(cat)
     }
-    async fn wait_for_scan(mut ticket: tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>) -> Result<SyncReceipt, String> {
+    async fn wait_for_scan(
+        mut ticket: tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>,
+    ) -> Result<SyncReceipt, String> {
         loop {
             let result = ticket.borrow().clone();
-            if let Some(result) = result { return result; }
-            ticket.changed().await.map_err(|_| "Library synchronization stopped. Retry refresh.".to_string())?;
+            if let Some(result) = result {
+                return result;
+            }
+            ticket
+                .changed()
+                .await
+                .map_err(|_| "Library synchronization stopped. Retry refresh.".to_string())?;
         }
     }
     pub fn start_scan(self: &Arc<Self>, ns: &str, session: Session) {
         self.request_scan(ns, session, false, false);
     }
-    pub async fn synchronize(self: &Arc<Self>, ns: &str, session: Session, clear_cache: bool) -> Result<SyncReceipt, String> {
+    pub async fn synchronize(
+        self: &Arc<Self>,
+        ns: &str,
+        session: Session,
+        clear_cache: bool,
+    ) -> Result<SyncReceipt, String> {
         loop {
-            let (ticket, satisfies_request) = self.request_scan(ns, session.clone(), true, clear_cache);
+            let (ticket, satisfies_request) =
+                self.request_scan(ns, session.clone(), true, clear_cache);
             let result = Self::wait_for_scan(ticket).await;
-            if satisfies_request { return result; }
+            if satisfies_request {
+                return result;
+            }
             // An automatic scan that started before Refresh is allowed to finish;
             // the explicit request then starts a fresh operation of its own.
         }
     }
-    fn request_scan(self: &Arc<Self>, ns: &str, session: Session, manual: bool, clear_cache: bool) -> (tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>, bool) {
+    fn request_scan(
+        self: &Arc<Self>,
+        ns: &str,
+        session: Session,
+        manual: bool,
+        clear_cache: bool,
+    ) -> (
+        tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>,
+        bool,
+    ) {
         let mut scans = self.scans.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(scan) = scans.get(ns).filter(|s| s.progress.running) {
-            return (scan.result.clone(), (!manual || scan.manual) && (!clear_cache || scan.clear_cache));
+            return (
+                scan.result.clone(),
+                (!manual || scan.manual) && (!clear_cache || scan.clear_cache),
+            );
         }
-        let generation = scans.get(ns).map(|s| s.progress.generation + 1).unwrap_or(1);
+        let generation = scans
+            .get(ns)
+            .map(|s| s.progress.generation + 1)
+            .unwrap_or(1);
         let (send, receive) = tokio::sync::watch::channel(None);
-        scans.insert(ns.into(), Scan {
-            progress: Progress { running: true, generation, operation: if clear_cache {"Clearing library cache"} else {"Synchronizing library"}.into(), ..Default::default() },
-            result: receive.clone(), manual, clear_cache,
-        });
+        scans.insert(
+            ns.into(),
+            Scan {
+                progress: Progress {
+                    running: true,
+                    generation,
+                    operation: if clear_cache {
+                        "Clearing library cache"
+                    } else {
+                        "Synchronizing library"
+                    }
+                    .into(),
+                    ..Default::default()
+                },
+                result: receive.clone(),
+                manual,
+                clear_cache,
+            },
+        );
         drop(scans);
-        let service = self.clone(); let ns = ns.to_string();
+        let service = self.clone();
+        let ns = ns.to_string();
         tokio::spawn(async move {
             let result = async {
-                if clear_cache { service.api.clear_cache().await?; }
-                else { service.api.invalidate_cache().await; }
+                if clear_cache {
+                    service.api.clear_cache().await?;
+                } else {
+                    service.api.invalidate_cache().await;
+                }
                 service.scan(&ns, &session).await
-            }.await;
+            }
+            .await;
             if let Ok(mut scans) = service.scans.lock() {
-                if let Some(scan) = scans.get_mut(&ns).filter(|s| s.progress.generation == generation) {
+                if let Some(scan) = scans
+                    .get_mut(&ns)
+                    .filter(|s| s.progress.generation == generation)
+                {
                     scan.progress.running = false;
                     scan.progress.finished_at = cache::now();
                     scan.progress.error = result.as_ref().err().cloned();
-                    scan.progress.operation = if result.is_ok() {"Library synchronized"} else {"Library synchronization failed"}.into();
+                    scan.progress.operation = if result.is_ok() {
+                        "Library synchronized"
+                    } else {
+                        "Library synchronization failed"
+                    }
+                    .into();
                 }
             }
-            crate::diagnostics::event("sync-finished", json!({"operation":generation,"success":result.is_ok(),"error":result.as_ref().err()}));
+            crate::diagnostics::event(
+                "sync-finished",
+                json!({"operation":generation,"success":result.is_ok(),"error":result.as_ref().err()}),
+            );
             send.send_replace(Some(result));
         });
         (receive, true)
     }
     async fn album_pages(&self, session: &Session, kind: &str) -> Result<Vec<Value>, String> {
-        let mut albums = Vec::new(); let mut ids = BTreeSet::new(); let mut offset = 0usize; let mut bytes = 0usize;
+        let mut albums = Vec::new();
+        let mut ids = BTreeSet::new();
+        let mut offset = 0usize;
+        let mut bytes = 0usize;
         loop {
-            let data = self.api.json_with(session, "getAlbumList2", &vec![("type".into(),kind.into()),("size".into(),"500".into()),("offset".into(),offset.to_string())]).await?;
-            let list = data.get("albumList2").and_then(Value::as_object).ok_or("Navidrome returned no album-list container. The previous index was retained.")?;
-            let items = match list.get("album") { None | Some(Value::Null) => Vec::new(), Some(Value::Array(items)) => items.clone(), _ => return Err("Navidrome returned an invalid album list. The previous index was retained.".into()) };
+            let data = self
+                .api
+                .json_with(
+                    session,
+                    "getAlbumList2",
+                    &vec![
+                        ("type".into(), kind.into()),
+                        ("size".into(), "500".into()),
+                        ("offset".into(), offset.to_string()),
+                    ],
+                )
+                .await?;
+            let list = data.get("albumList2").and_then(Value::as_object).ok_or(
+                "Navidrome returned no album-list container. The previous index was retained.",
+            )?;
+            let items = match list.get("album") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(items)) => items.clone(),
+                _ => return Err(
+                    "Navidrome returned an invalid album list. The previous index was retained."
+                        .into(),
+                ),
+            };
             let count = items.len();
-            crate::diagnostics::event("album-page", json!({"endpoint":"getAlbumList2","ordering":kind,"offset":offset,"size":500,"received":count,"cache":"bypass"}));
-            if count == 0 { break; }
+            crate::diagnostics::event(
+                "album-page",
+                json!({"endpoint":"getAlbumList2","ordering":kind,"offset":offset,"size":500,"received":count,"cache":"bypass"}),
+            );
+            if count == 0 {
+                break;
+            }
             let before = albums.len();
             for album in items {
-                let id = text(&album,"id");
-                if id.is_empty() { return Err("Navidrome returned an album without an ID. The previous index was retained.".into()); }
-                bytes += serde_json::to_vec(&album).map_err(|_| "Cannot read album metadata.")?.len();
-                if bytes > 128*1024*1024 { return Err("Album list exceeds the 128 MiB index limit. The previous index was retained.".into()); }
-                if ids.insert(id) { albums.push(album); }
+                let id = text(&album, "id");
+                if id.is_empty() {
+                    return Err("Navidrome returned an album without an ID. The previous index was retained.".into());
+                }
+                bytes += serde_json::to_vec(&album)
+                    .map_err(|_| "Cannot read album metadata.")?
+                    .len();
+                if bytes > 128 * 1024 * 1024 {
+                    return Err("Album list exceeds the 128 MiB index limit. The previous index was retained.".into());
+                }
+                if ids.insert(id) {
+                    albums.push(album);
+                }
             }
-            if before == albums.len() { return Err(format!("Navidrome did not advance album pagination at offset {offset}. The previous index was retained.")); }
+            if before == albums.len() {
+                return Err(format!("Navidrome did not advance album pagination at offset {offset}. The previous index was retained."));
+            }
             // Use the actual received count. A server may return a shorter page
             // than requested; only an empty page proves that enumeration ended.
-            offset = offset.checked_add(count).ok_or("Album pagination offset overflow.")?;
+            offset = offset
+                .checked_add(count)
+                .ok_or("Album pagination offset overflow.")?;
         }
         Ok(albums)
     }
@@ -251,37 +400,113 @@ impl Library {
         let cat = self.catalog(ns).await;
         let favorite_version = cat.lock().await.favorite_revision;
         let albums = self.album_pages(session, "newest").await?;
-        let order = albums.iter().map(|a| text(a,"id")).collect::<Vec<_>>();
+        let order = albums.iter().map(|a| text(a, "id")).collect::<Vec<_>>();
         let data = self.api.json_with(session, "getArtists", &vec![]).await?;
-        let artists = data.pointer("/artists/index").and_then(Value::as_array).into_iter().flatten().flat_map(|i|i["artist"].as_array().into_iter().flatten()).cloned().collect();
+        let artists = data
+            .pointer("/artists/index")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .flat_map(|i| i["artist"].as_array().into_iter().flatten())
+            .cloned()
+            .collect();
         let total = albums.len();
-        if let Ok(mut scans) = self.scans.lock() { if let Some(s) = scans.get_mut(ns) {s.progress.total=total;s.progress.operation="Fetching album details".into();} }
+        if let Ok(mut scans) = self.scans.lock() {
+            if let Some(s) = scans.get_mut(ns) {
+                s.progress.total = total;
+                s.progress.operation = "Fetching album details".into();
+            }
+        }
         let fetched = stream::iter(albums.into_iter().map(|summary| async move {
-            let id = text(&summary,"id");
-            let data = self.api.json_with(session,"getAlbum",&vec![("id".into(),id.clone())]).await?;
-            let details = data.get("album").and_then(Value::as_object).ok_or("Navidrome returned no album details. The previous index was retained.")?;
-            if text(&data["album"],"id") != id { return Err("Navidrome returned a mismatched album ID. The previous index was retained.".to_string()); }
+            let id = text(&summary, "id");
+            let data = self
+                .api
+                .json_with(session, "getAlbum", &vec![("id".into(), id.clone())])
+                .await?;
+            let details = data
+                .get("album")
+                .and_then(Value::as_object)
+                .ok_or("Navidrome returned no album details. The previous index was retained.")?;
+            if text(&data["album"], "id") != id {
+                return Err(
+                    "Navidrome returned a mismatched album ID. The previous index was retained."
+                        .to_string(),
+                );
+            }
             // Preserve list-only fields such as created/coverArt; details enrich
             // rather than replace the server's album-list record.
             let mut album = summary;
-            for (key,value) in details { album[key] = value.clone(); }
-            if text(&album,"coverArt").is_empty() {
-                if let Some(cover) = album["song"].as_array().into_iter().flatten().map(|s|text(s,"coverArt")).find(|s|!s.is_empty()) {album["coverArt"]=json!(cover);}
+            for (key, value) in details {
+                album[key] = value.clone();
             }
-            if let Ok(mut scans) = self.scans.lock() {if let Some(s)=scans.get_mut(ns){s.progress.completed+=1;}}
-            Ok::<_,String>(album)
-        })).buffer_unordered(4).try_collect::<Vec<_>>().await?;
-        if self.api.current().await?.namespace() != ns {return Err("The active connection changed during synchronization.".into());}
-        let mut current = cat.lock().await; let mut next = current.clone(); let mut raw = fetched;
-        for album in &mut raw {if let Some(old)=next.raw.iter().find(|a|text(a,"id")==text(album,"id")){copy_verified_identity(old,album);}}
-        next.raw=raw; next.artists=artists; next.ranks.insert("newest".into(),order);
-        if current.favorite_revision != favorite_version { preserve_favorites(&current, &mut next); }
-        let mut next = tokio::task::spawn_blocking(move || {next.reconcile();next}).await.map_err(|_|"Album reconciliation stopped.".to_string())?;
-        next.refreshed_at=cache::now();next.sync_revision=current.sync_revision.checked_add(1).ok_or("Library revision overflow.")?;
-        let receipt=SyncReceipt{fresh:true,sync_revision:next.sync_revision,albums:next.albums.len(),source_albums:next.raw.len(),tracks:next.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum(),completed_at:next.refreshed_at};
-        self.persist(ns,&next).await?;
-        crate::diagnostics::event("catalog-committed",json!({"sourceAlbums":receipt.source_albums,"logicalAlbums":receipt.albums,"tracks":receipt.tracks,"revision":receipt.sync_revision}));
-        *current=next; Ok(receipt)
+            if text(&album, "coverArt").is_empty() {
+                if let Some(cover) = album["song"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|s| text(s, "coverArt"))
+                    .find(|s| !s.is_empty())
+                {
+                    album["coverArt"] = json!(cover);
+                }
+            }
+            if let Ok(mut scans) = self.scans.lock() {
+                if let Some(s) = scans.get_mut(ns) {
+                    s.progress.completed += 1;
+                }
+            }
+            Ok::<_, String>(album)
+        }))
+        .buffer_unordered(4)
+        .try_collect::<Vec<_>>()
+        .await?;
+        if self.api.current().await?.namespace() != ns {
+            return Err("The active connection changed during synchronization.".into());
+        }
+        let mut current = cat.lock().await;
+        let mut next = current.clone();
+        let mut raw = fetched;
+        for album in &mut raw {
+            if let Some(old) = next.raw.iter().find(|a| text(a, "id") == text(album, "id")) {
+                copy_verified_identity(old, album);
+            }
+        }
+        next.raw = raw;
+        next.artists = artists;
+        next.ranks.insert("newest".into(), order);
+        if current.favorite_revision != favorite_version {
+            preserve_favorites(&current, &mut next);
+        }
+        let mut next = tokio::task::spawn_blocking(move || {
+            next.reconcile();
+            next
+        })
+        .await
+        .map_err(|_| "Album reconciliation stopped.".to_string())?;
+        next.refreshed_at = cache::now();
+        next.sync_revision = current
+            .sync_revision
+            .checked_add(1)
+            .ok_or("Library revision overflow.")?;
+        let receipt = SyncReceipt {
+            fresh: true,
+            sync_revision: next.sync_revision,
+            albums: next.albums.len(),
+            source_albums: next.raw.len(),
+            tracks: next
+                .albums
+                .iter()
+                .filter_map(|a| a["songCount"].as_u64())
+                .sum(),
+            completed_at: next.refreshed_at,
+        };
+        self.persist(ns, &next).await?;
+        crate::diagnostics::event(
+            "catalog-committed",
+            json!({"sourceAlbums":receipt.source_albums,"logicalAlbums":receipt.albums,"tracks":receipt.tracks,"revision":receipt.sync_revision}),
+        );
+        *current = next;
+        Ok(receipt)
     }
     pub async fn status(&self, ns: &str) -> Value {
         let cat = self.catalog(ns).await;
@@ -390,51 +615,51 @@ impl Library {
                     }
                 }
             }
-            c.favorite_revision+=1;
+            c.favorite_revision += 1;
             c.reconcile();
             self.persist(ns, &c).await?;
             return Ok(result);
         }
         if endpoint == "getStarred2" {
-            let favorite_revision=cat.lock().await.favorite_revision;
+            let favorite_revision = cat.lock().await.favorite_revision;
             if let Some(session) = &session {
                 if let Ok(favorites) = self.api.json_with(session, endpoint, params).await {
                     let mut c = cat.lock().await;
                     if c.favorite_revision == favorite_revision {
-                    let favorite_ids = |kind: &str| {
-                        favorites
-                            .pointer(&format!("/starred2/{kind}"))
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .map(|a| text(a, "id"))
-                            .collect::<BTreeSet<_>>()
-                    };
-                    let album_ids = favorite_ids("album");
-                    let track_ids = favorite_ids("song");
-                    let artist_ids = favorite_ids("artist");
-                    for a in &mut c.raw {
-                        a.as_object_mut().unwrap().remove("starred");
-                        if album_ids.contains(&text(a, "id")) {
-                            a["starred"] = json!("saved");
-                        }
-                        if let Some(songs) = a["song"].as_array_mut() {
-                            for s in songs {
-                                s.as_object_mut().unwrap().remove("starred");
-                                if track_ids.contains(&text(s, "id")) {
-                                    s["starred"] = json!("saved");
+                        let favorite_ids = |kind: &str| {
+                            favorites
+                                .pointer(&format!("/starred2/{kind}"))
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .map(|a| text(a, "id"))
+                                .collect::<BTreeSet<_>>()
+                        };
+                        let album_ids = favorite_ids("album");
+                        let track_ids = favorite_ids("song");
+                        let artist_ids = favorite_ids("artist");
+                        for a in &mut c.raw {
+                            a.as_object_mut().unwrap().remove("starred");
+                            if album_ids.contains(&text(a, "id")) {
+                                a["starred"] = json!("saved");
+                            }
+                            if let Some(songs) = a["song"].as_array_mut() {
+                                for s in songs {
+                                    s.as_object_mut().unwrap().remove("starred");
+                                    if track_ids.contains(&text(s, "id")) {
+                                        s["starred"] = json!("saved");
+                                    }
                                 }
                             }
                         }
-                    }
-                    for a in &mut c.artists {
-                        a.as_object_mut().unwrap().remove("starred");
-                        if artist_ids.contains(&text(a, "id")) {
-                            a["starred"] = json!("saved");
+                        for a in &mut c.artists {
+                            a.as_object_mut().unwrap().remove("starred");
+                            if artist_ids.contains(&text(a, "id")) {
+                                a["starred"] = json!("saved");
+                            }
                         }
-                    }
-                    c.reconcile();
-                    self.persist(ns, &c).await?;
+                        c.reconcile();
+                        self.persist(ns, &c).await?;
                     }
                 }
             }
@@ -475,8 +700,15 @@ impl Library {
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default();
             if let Some(session) = &session {
-                let all=self.album_pages(session,&mode).await?.iter().map(|a|text(a,"id")).collect();
-                let mut c=cat.lock().await;c.ranks.insert(mode.clone(),all);self.persist(ns,&c).await?;
+                let all = self
+                    .album_pages(session, &mode)
+                    .await?
+                    .iter()
+                    .map(|a| text(a, "id"))
+                    .collect();
+                let mut c = cat.lock().await;
+                c.ranks.insert(mode.clone(), all);
+                self.persist(ns, &c).await?;
             }
             let c = cat.lock().await;
             let mut seen = BTreeSet::new();
@@ -499,23 +731,52 @@ impl Library {
                 json!({"albumList2":{"album":albums.into_iter().skip(param("offset",0)).take(param("size",60).min(500)).collect::<Vec<_>>()}}),
             );
         }
-        if endpoint == "search3" { if let Some(session)=&session {
-            let mut data=self.api.json_with(session,endpoint,params).await?;
-            let result=data.get_mut("searchResult3").and_then(Value::as_object_mut).ok_or("Navidrome returned no search results.")?;
-            let c=cat.lock().await;let mut seen=BTreeSet::new();
-            if let Some(albums)=result.get_mut("album").and_then(Value::as_array_mut) {
-                *albums=albums.iter().map(|a|c.album(&text(a,"id")).unwrap_or_else(||a.clone())).filter(|a|seen.insert(text(a,"id"))).collect();
+        if endpoint == "search3" {
+            if let Some(session) = &session {
+                let mut data = self.api.json_with(session, endpoint, params).await?;
+                let result = data
+                    .get_mut("searchResult3")
+                    .and_then(Value::as_object_mut)
+                    .ok_or("Navidrome returned no search results.")?;
+                let c = cat.lock().await;
+                let mut seen = BTreeSet::new();
+                if let Some(albums) = result.get_mut("album").and_then(Value::as_array_mut) {
+                    *albums = albums
+                        .iter()
+                        .map(|a| c.album(&text(a, "id")).unwrap_or_else(|| a.clone()))
+                        .filter(|a| seen.insert(text(a, "id")))
+                        .collect();
+                }
+                return Ok(data);
             }
-            return Ok(data);
-        }}
+        }
         // An album found by a live search may be newer than an in-flight full index.
-        if matches!(endpoint,"getAlbum"|"getSong"|"getArtist") { let id=params.iter().find(|(k,_)|k=="id").map(|(_,v)|v.as_str()).unwrap_or("");
-            let missing = {let c=cat.lock().await; match endpoint {"getSong"=>c.song(id).is_none(),"getArtist"=>c.artist(id).is_none(),_=>c.album(id).is_none()}};
-            if missing { if let Some(session)=&session {return self.api.json_with(session,endpoint,params).await;} }
+        if matches!(endpoint, "getAlbum" | "getSong" | "getArtist") {
+            let id = params
+                .iter()
+                .find(|(k, _)| k == "id")
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("");
+            let missing = {
+                let c = cat.lock().await;
+                match endpoint {
+                    "getSong" => c.song(id).is_none(),
+                    "getArtist" => c.artist(id).is_none(),
+                    _ => c.album(id).is_none(),
+                }
+            };
+            if missing {
+                if let Some(session) = &session {
+                    return self.api.json_with(session, endpoint, params).await;
+                }
+            }
         }
         let c = cat.lock().await;
         let value = c.call(endpoint, params);
-        crate::diagnostics::event("catalog-read", json!({"endpoint":endpoint,"cache":"hit","revision":c.sync_revision,"recentlyAdded":if endpoint=="getAlbumList2" && params.iter().any(|(k,v)|k=="type" && v=="newest"){value.as_ref().and_then(|v|v.pointer("/albumList2/album")).and_then(Value::as_array).map(Vec::len)}else{None}}));
+        crate::diagnostics::event(
+            "catalog-read",
+            json!({"endpoint":endpoint,"cache":"hit","revision":c.sync_revision,"recentlyAdded":if endpoint=="getAlbumList2" && params.iter().any(|(k,v)|k=="type" && v=="newest"){value.as_ref().and_then(|v|v.pointer("/albumList2/album")).and_then(Value::as_array).map(Vec::len)}else{None}}),
+        );
         value.ok_or_else(|| {
             "This item is not in the cached library. Refresh the library while connected.".into()
         })

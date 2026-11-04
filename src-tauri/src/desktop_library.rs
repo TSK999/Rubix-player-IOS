@@ -35,11 +35,17 @@ fn keys() -> Keys {
     }
 }
 #[tauri::command]
-pub async fn library_sync(state: tauri::State<'_, Arc<Backend>>, clear_cache: Option<bool>) -> Result<rubix_core::desktop::catalog::SyncReceipt, String> {
+pub async fn library_sync(
+    state: tauri::State<'_, Arc<Backend>>,
+    clear_cache: Option<bool>,
+) -> Result<rubix_core::desktop::catalog::SyncReceipt, String> {
     let (ns, session) = context(&state).await?;
     let session = session.ok_or("Reconnect to Navidrome before synchronizing the library.")?;
-    let receipt = state.library.synchronize(&ns, session, clear_cache.unwrap_or(false)).await?;
-    check(&state,&ns).await?;
+    let receipt = state
+        .library
+        .synchronize(&ns, session, clear_cache.unwrap_or(false))
+        .await?;
+    check(&state, &ns).await?;
     Ok(receipt)
 }
 #[tauri::command]
@@ -116,7 +122,14 @@ pub async fn library_manage(
     let (ns, session) = context(&state).await?;
     match action.as_str() {
         "rebuild" => {
-            state.library.synchronize(&ns,session.ok_or("Reconnect to Navidrome before rebuilding the library.")?,false).await?;
+            state
+                .library
+                .synchronize(
+                    &ns,
+                    session.ok_or("Reconnect to Navidrome before rebuilding the library.")?,
+                    false,
+                )
+                .await?;
             Ok(())
         }
         "refresh" => {

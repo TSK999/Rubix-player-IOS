@@ -223,8 +223,15 @@ fn save_preferences(
 #[tauri::command]
 async fn clear_cache(state: tauri::State<'_, Arc<Backend>>) -> Result<(), String> {
     let (ns, session) = desktop_library::context(&state).await?;
-    state.library.synchronize(&ns,session.ok_or("Reconnect to Navidrome before clearing the library cache.")?,true).await?;
-    desktop_library::check(&state,&ns).await?;
+    state
+        .library
+        .synchronize(
+            &ns,
+            session.ok_or("Reconnect to Navidrome before clearing the library cache.")?,
+            true,
+        )
+        .await?;
+    desktop_library::check(&state, &ns).await?;
     Ok(())
 }
 

@@ -191,9 +191,18 @@ async fn media(
         ) {
             if let Ok(meta) = serde_json::from_slice::<serde_json::Value>(&meta) {
                 if meta["revision"].as_u64() == Some(options.revision.unwrap_or(0)) {
-                    if let Some(mime) = meta["mime"].as_str().filter(|v|v.starts_with("image/")) {
+                    if let Some(mime) = meta["mime"].as_str().filter(|v| v.starts_with("image/")) {
                         crate::diagnostics::event("cover-cache", serde_json::json!({"hit":true}));
-                        return build_response(StatusCode::OK, mime, if method == Method::HEAD {Body::empty()} else {Body::from(bytes)}, origin);
+                        return build_response(
+                            StatusCode::OK,
+                            mime,
+                            if method == Method::HEAD {
+                                Body::empty()
+                            } else {
+                                Body::from(bytes)
+                            },
+                            origin,
+                        );
                     }
                 }
             }
@@ -249,13 +258,22 @@ async fn media(
         let _write = state.navidrome.cache_io.write().await;
         if cache_generation == state.navidrome.cache_generation() {
             let write = async {
-                if let Some(parent) = cache_path.parent() {tokio::fs::create_dir_all(parent).await?;}
+                if let Some(parent) = cache_path.parent() {
+                    tokio::fs::create_dir_all(parent).await?;
+                }
                 tokio::fs::write(&cache_path, &bytes).await?;
-                let meta = serde_json::to_vec(&serde_json::json!({"mime":mime,"revision":options.revision.unwrap_or(0)})).map_err(std::io::Error::other)?;
+                let meta = serde_json::to_vec(
+                    &serde_json::json!({"mime":mime,"revision":options.revision.unwrap_or(0)}),
+                )
+                .map_err(std::io::Error::other)?;
                 tokio::fs::write(cache_path.with_extension("mime"), meta).await
-            }.await;
+            }
+            .await;
             if let Err(error) = write {
-                crate::diagnostics::event("cover-cache-write-error", serde_json::json!({"kind":format!("{:?}",error.kind()),"error":error.to_string()}));
+                crate::diagnostics::event(
+                    "cover-cache-write-error",
+                    serde_json::json!({"kind":format!("{:?}",error.kind()),"error":error.to_string()}),
+                );
             }
         }
         Body::from(bytes)
