@@ -1,6 +1,6 @@
 [package]
 name = "rubix-player"
-version = "0.4.0"
+version = "0.4.1"
 description = "Rubix Player desktop Navidrome client"
 edition = "2021"
 rust-version = "1.99"

@@ -15,7 +15,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tokio::sync::Mutex as AsyncMutex;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -42,9 +42,20 @@ pub struct Progress {
     pub finished_at: u64,
     pub generation: u64,
 }
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct SyncReceipt {pub fresh: bool,pub sync_revision:u64,pub albums:usize,pub source_albums:usize,pub tracks:u64,pub completed_at:u64}
+fn preserve_favorites(old:&Catalog,next:&mut Catalog) {
+    fn flag(old:&Value,new:&mut Value){if let Some(v)=old.get("starred"){new["starred"]=v.clone();}else{new.as_object_mut().unwrap().remove("starred");}}
+    for album in &mut next.raw {if let Some(before)=old.raw.iter().find(|a|text(a,"id")==text(album,"id")){flag(before,album);}
+        if let Some(songs)=album["song"].as_array_mut(){for song in songs{if let Some(before)=old.song(&text(song,"id")){flag(&before,song);}}}}
+    for artist in &mut next.artists {if let Some(before)=old.artists.iter().find(|a|text(a,"id")==text(artist,"id")){flag(before,artist);}}
+}
 struct Scan {
     progress: Progress,
-    notify: Arc<Notify>,
+    result: tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>,
+    manual: bool,
+    clear_cache: bool,
 }
 pub struct Library {
     pub api: Arc<Navidrome>,
@@ -143,193 +154,139 @@ impl Library {
         .await
         .map_err(|_| "Library cache writer stopped.".to_string())?
     }
-    pub async fn ensure(
-        self: &Arc<Self>,
-        ns: &str,
-        session: Option<Session>,
-        force: bool,
-    ) -> Result<Arc<AsyncMutex<Catalog>>, String> {
+    pub async fn ensure(self: &Arc<Self>, ns: &str, session: Option<Session>, force: bool) -> Result<Arc<AsyncMutex<Catalog>>, String> {
         let cat = self.catalog(ns).await;
-        let (ready, stale) = {
-            let c = cat.lock().await;
-            (
-                c.refreshed_at > 0,
-                cache::now().saturating_sub(c.refreshed_at) > 86400,
-            )
-        };
-        if let Some(session) = session {
-            if force || !ready || stale {
-                self.start_scan(ns, session);
+        let ready = cat.lock().await.refreshed_at > 0;
+        if force {
+            self.synchronize(ns, session.ok_or("Reconnect to Navidrome before synchronizing.")?, false).await?;
+        } else if let Some(session) = session {
+            let first_this_launch = self.scans.lock().map_err(|_| "Library index unavailable.")?.get(ns).is_none();
+            if !ready || first_this_launch {
+                let (ticket, _) = self.request_scan(ns, session, false, false);
+                // Hydrate cached data immediately, but always check the server once
+                // per launch. Initial empty libraries wait for real server data.
+                if !ready { Self::wait_for_scan(ticket).await?; }
             }
+        } else if !ready {
+            return Err("No cached library is available. Connect to Navidrome first.".into());
         }
-        if ready {
-            return Ok(cat);
-        }
+        Ok(cat)
+    }
+    async fn wait_for_scan(mut ticket: tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>) -> Result<SyncReceipt, String> {
         loop {
-            let (running, notify, error) = {
-                let scans = self
-                    .scans
-                    .lock()
-                    .map_err(|_| "Library index unavailable.")?;
-                match scans.get(ns) {
-                    Some(s) => (
-                        s.progress.running,
-                        s.notify.clone(),
-                        s.progress.error.clone(),
-                    ),
-                    None => {
-                        return Err(
-                            "No cached library is available. Connect to Navidrome first.".into(),
-                        )
-                    }
-                }
-            };
-            let notified = notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if cat.lock().await.refreshed_at > 0 {
-                return Ok(cat);
-            }
-            if !running {
-                return Err(error.unwrap_or_else(|| "Cannot build the local library index.".into()));
-            }
-            // A missed notify cannot leave a startup request waiting indefinitely.
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(1), notified).await;
+            let result = ticket.borrow().clone();
+            if let Some(result) = result { return result; }
+            ticket.changed().await.map_err(|_| "Library synchronization stopped. Retry refresh.".to_string())?;
         }
     }
     pub fn start_scan(self: &Arc<Self>, ns: &str, session: Session) {
-        let notify = {
-            let Ok(mut scans) = self.scans.lock() else {
-                return;
-            };
-            if scans.get(ns).is_some_and(|s| s.progress.running) {
-                return;
-            }
-            let notify = Arc::new(Notify::new());
-            scans.insert(
-                ns.into(),
-                Scan {
-                    progress: Progress {
-                        running: true,
-                        operation: "Rebuilding logical albums".into(),
-                        ..Default::default()
-                    },
-                    notify: notify.clone(),
-                },
-            );
-            notify
-        };
-        let service = self.clone();
-        let ns = ns.to_string();
-        tokio::spawn(async move {
-            let result = service.scan(&ns, &session).await;
-            if let Ok(mut scans) = service.scans.lock() {
-                if let Some(s) = scans.get_mut(&ns) {
-                    s.progress.running = false;
-                    s.progress.finished_at = cache::now();
-                    s.progress.error = result.err();
-                }
-            }
-            notify.notify_waiters();
-        });
+        self.request_scan(ns, session, false, false);
     }
-    async fn scan(&self, ns: &str, session: &Session) -> Result<(), String> {
-        let mut albums = Vec::new();
-        let mut ids = BTreeSet::new();
-        for page in 0..2000 {
-            let data = self
-                .api
-                .json_with(
-                    session,
-                    "getAlbumList2",
-                    &vec![
-                        ("type".into(), "alphabeticalByName".into()),
-                        ("size".into(), "500".into()),
-                        ("offset".into(), (page * 500).to_string()),
-                    ],
-                )
-                .await?;
-            let items = data
-                .pointer("/albumList2/album")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
+    pub async fn synchronize(self: &Arc<Self>, ns: &str, session: Session, clear_cache: bool) -> Result<SyncReceipt, String> {
+        loop {
+            let (ticket, satisfies_request) = self.request_scan(ns, session.clone(), true, clear_cache);
+            let result = Self::wait_for_scan(ticket).await;
+            if satisfies_request { return result; }
+            // An automatic scan that started before Refresh is allowed to finish;
+            // the explicit request then starts a fresh operation of its own.
+        }
+    }
+    fn request_scan(self: &Arc<Self>, ns: &str, session: Session, manual: bool, clear_cache: bool) -> (tokio::sync::watch::Receiver<Option<Result<SyncReceipt, String>>>, bool) {
+        let mut scans = self.scans.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(scan) = scans.get(ns).filter(|s| s.progress.running) {
+            return (scan.result.clone(), (!manual || scan.manual) && (!clear_cache || scan.clear_cache));
+        }
+        let generation = scans.get(ns).map(|s| s.progress.generation + 1).unwrap_or(1);
+        let (send, receive) = tokio::sync::watch::channel(None);
+        scans.insert(ns.into(), Scan {
+            progress: Progress { running: true, generation, operation: if clear_cache {"Clearing library cache"} else {"Synchronizing library"}.into(), ..Default::default() },
+            result: receive.clone(), manual, clear_cache,
+        });
+        drop(scans);
+        let service = self.clone(); let ns = ns.to_string();
+        tokio::spawn(async move {
+            let result = async {
+                if clear_cache { service.api.clear_cache().await?; }
+                else { service.api.invalidate_cache().await; }
+                service.scan(&ns, &session).await
+            }.await;
+            if let Ok(mut scans) = service.scans.lock() {
+                if let Some(scan) = scans.get_mut(&ns).filter(|s| s.progress.generation == generation) {
+                    scan.progress.running = false;
+                    scan.progress.finished_at = cache::now();
+                    scan.progress.error = result.as_ref().err().cloned();
+                    scan.progress.operation = if result.is_ok() {"Library synchronized"} else {"Library synchronization failed"}.into();
+                }
+            }
+            crate::diagnostics::event("sync-finished", json!({"operation":generation,"success":result.is_ok(),"error":result.as_ref().err()}));
+            send.send_replace(Some(result));
+        });
+        (receive, true)
+    }
+    async fn album_pages(&self, session: &Session, kind: &str) -> Result<Vec<Value>, String> {
+        let mut albums = Vec::new(); let mut ids = BTreeSet::new(); let mut offset = 0usize; let mut bytes = 0usize;
+        loop {
+            let data = self.api.json_with(session, "getAlbumList2", &vec![("type".into(),kind.into()),("size".into(),"500".into()),("offset".into(),offset.to_string())]).await?;
+            let list = data.get("albumList2").and_then(Value::as_object).ok_or("Navidrome returned no album-list container. The previous index was retained.")?;
+            let items = match list.get("album") { None | Some(Value::Null) => Vec::new(), Some(Value::Array(items)) => items.clone(), _ => return Err("Navidrome returned an invalid album list. The previous index was retained.".into()) };
             let count = items.len();
+            crate::diagnostics::event("album-page", json!({"endpoint":"getAlbumList2","ordering":kind,"offset":offset,"size":500,"received":count,"cache":"bypass"}));
+            if count == 0 { break; }
+            let before = albums.len();
             for album in items {
-                if ids.insert(text(&album, "id")) {
-                    albums.push(album);
-                }
+                let id = text(&album,"id");
+                if id.is_empty() { return Err("Navidrome returned an album without an ID. The previous index was retained.".into()); }
+                bytes += serde_json::to_vec(&album).map_err(|_| "Cannot read album metadata.")?.len();
+                if bytes > 128*1024*1024 { return Err("Album list exceeds the 128 MiB index limit. The previous index was retained.".into()); }
+                if ids.insert(id) { albums.push(album); }
             }
-            if count < 500 {
-                break;
-            }
-            if page == 1999 {
-                return Err("The library exceeds the supported local index size.".into());
-            }
+            if before == albums.len() { return Err(format!("Navidrome did not advance album pagination at offset {offset}. The previous index was retained.")); }
+            // Use the actual received count. A server may return a shorter page
+            // than requested; only an empty page proves that enumeration ended.
+            offset = offset.checked_add(count).ok_or("Album pagination offset overflow.")?;
         }
-        let data = self.api.json_with(session, "getArtists", &vec![]).await?;
-        let artists = data
-            .pointer("/artists/index")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .flat_map(|i| i["artist"].as_array().into_iter().flatten())
-            .cloned()
-            .collect();
-        let total = albums.len();
-        if let Ok(mut scans) = self.scans.lock() {
-            if let Some(s) = scans.get_mut(ns) {
-                s.progress.total = total;
-            }
-        }
-        let fetched = stream::iter(albums.into_iter().map(|a| async move {
-            let id = text(&a, "id");
-            let data = self
-                .api
-                .json_with(session, "getAlbum", &vec![("id".into(), id)])
-                .await?;
-            let album = data
-                .get("album")
-                .filter(|a| a.is_object())
-                .cloned()
-                .ok_or("Server returned no album details.")?;
-            if let Ok(mut scans) = self.scans.lock() {
-                if let Some(s) = scans.get_mut(ns) {
-                    s.progress.completed += 1;
-                }
-            }
-            Ok::<_, String>(album)
-        }))
-        .buffer_unordered(4)
-        .try_collect::<Vec<_>>()
-        .await?;
-        let mut raw = fetched;
+        Ok(albums)
+    }
+    async fn scan(&self, ns: &str, session: &Session) -> Result<SyncReceipt, String> {
         let cat = self.catalog(ns).await;
-        let mut current = cat.lock().await;
-        let mut next = current.clone();
-        // Retain independently verified identities across server-only refreshes.
-        for album in &mut raw {
-            if let Some(old) = next.raw.iter().find(|a| text(a, "id") == text(album, "id")) {
-                copy_verified_identity(old, album);
+        let favorite_version = cat.lock().await.favorite_revision;
+        let albums = self.album_pages(session, "newest").await?;
+        let order = albums.iter().map(|a| text(a,"id")).collect::<Vec<_>>();
+        let data = self.api.json_with(session, "getArtists", &vec![]).await?;
+        let artists = data.pointer("/artists/index").and_then(Value::as_array).into_iter().flatten().flat_map(|i|i["artist"].as_array().into_iter().flatten()).cloned().collect();
+        let total = albums.len();
+        if let Ok(mut scans) = self.scans.lock() { if let Some(s) = scans.get_mut(ns) {s.progress.total=total;s.progress.operation="Fetching album details".into();} }
+        let fetched = stream::iter(albums.into_iter().map(|summary| async move {
+            let id = text(&summary,"id");
+            let data = self.api.json_with(session,"getAlbum",&vec![("id".into(),id.clone())]).await?;
+            let details = data.get("album").and_then(Value::as_object).ok_or("Navidrome returned no album details. The previous index was retained.")?;
+            if text(&data["album"],"id") != id { return Err("Navidrome returned a mismatched album ID. The previous index was retained.".to_string()); }
+            // Preserve list-only fields such as created/coverArt; details enrich
+            // rather than replace the server's album-list record.
+            let mut album = summary;
+            for (key,value) in details { album[key] = value.clone(); }
+            if text(&album,"coverArt").is_empty() {
+                if let Some(cover) = album["song"].as_array().into_iter().flatten().map(|s|text(s,"coverArt")).find(|s|!s.is_empty()) {album["coverArt"]=json!(cover);}
             }
-        }
-        next.raw = raw;
-        next.artists = artists;
-        let mut next = tokio::task::spawn_blocking(move || {
-            next.reconcile();
-            next
-        })
-        .await
-        .map_err(|_| "Album reconciliation stopped.".to_string())?;
-        next.refreshed_at = cache::now();
-        self.persist(ns, &next).await?;
-        *current = next;
-        Ok(())
+            if let Ok(mut scans) = self.scans.lock() {if let Some(s)=scans.get_mut(ns){s.progress.completed+=1;}}
+            Ok::<_,String>(album)
+        })).buffer_unordered(4).try_collect::<Vec<_>>().await?;
+        if self.api.current().await?.namespace() != ns {return Err("The active connection changed during synchronization.".into());}
+        let mut current = cat.lock().await; let mut next = current.clone(); let mut raw = fetched;
+        for album in &mut raw {if let Some(old)=next.raw.iter().find(|a|text(a,"id")==text(album,"id")){copy_verified_identity(old,album);}}
+        next.raw=raw; next.artists=artists; next.ranks.insert("newest".into(),order);
+        if current.favorite_revision != favorite_version { preserve_favorites(&current, &mut next); }
+        let mut next = tokio::task::spawn_blocking(move || {next.reconcile();next}).await.map_err(|_|"Album reconciliation stopped.".to_string())?;
+        next.refreshed_at=cache::now();next.sync_revision=current.sync_revision.checked_add(1).ok_or("Library revision overflow.")?;
+        let receipt=SyncReceipt{fresh:true,sync_revision:next.sync_revision,albums:next.albums.len(),source_albums:next.raw.len(),tracks:next.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum(),completed_at:next.refreshed_at};
+        self.persist(ns,&next).await?;
+        crate::diagnostics::event("catalog-committed",json!({"sourceAlbums":receipt.source_albums,"logicalAlbums":receipt.albums,"tracks":receipt.tracks,"revision":receipt.sync_revision}));
+        *current=next; Ok(receipt)
     }
     pub async fn status(&self, ns: &str) -> Value {
         let cat = self.catalog(ns).await;
         let cat = cat.lock().await;
-        let mut value = json!({"cachedAvailable":cat.refreshed_at>0,"albumCount":cat.albums.len(),"sourceAlbumCount":cat.raw.len(),"trackCount":cat.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum::<u64>(),"refreshedAt":cat.refreshed_at,"reviewCount":cat.ambiguous.len(),"canUndo":!cat.history.is_empty()});
+        let mut value = json!({"cachedAvailable":cat.refreshed_at>0,"albumCount":cat.albums.len(),"sourceAlbumCount":cat.raw.len(),"trackCount":cat.albums.iter().filter_map(|a|a["songCount"].as_u64()).sum::<u64>(),"refreshedAt":cat.refreshed_at,"syncRevision":cat.sync_revision,"reviewCount":cat.ambiguous.len(),"canUndo":!cat.history.is_empty()});
         drop(cat);
         let scan = self
             .scans
@@ -433,14 +390,17 @@ impl Library {
                     }
                 }
             }
+            c.favorite_revision+=1;
             c.reconcile();
             self.persist(ns, &c).await?;
             return Ok(result);
         }
         if endpoint == "getStarred2" {
+            let favorite_revision=cat.lock().await.favorite_revision;
             if let Some(session) = &session {
                 if let Ok(favorites) = self.api.json_with(session, endpoint, params).await {
                     let mut c = cat.lock().await;
+                    if c.favorite_revision == favorite_revision {
                     let favorite_ids = |kind: &str| {
                         favorites
                             .pointer(&format!("/starred2/{kind}"))
@@ -475,6 +435,7 @@ impl Library {
                     }
                     c.reconcile();
                     self.persist(ns, &c).await?;
+                    }
                 }
             }
             let c = cat.lock().await;
@@ -514,45 +475,8 @@ impl Library {
                 .map(|(_, v)| v.clone())
                 .unwrap_or_default();
             if let Some(session) = &session {
-                let mut all = Vec::new();
-                let mut complete = false;
-                let mut seen = BTreeSet::new();
-                for page in 0..2000 {
-                    let data = self
-                        .api
-                        .json_with(
-                            session,
-                            endpoint,
-                            &vec![
-                                ("type".into(), mode.clone()),
-                                ("size".into(), "500".into()),
-                                ("offset".into(), (page * 500).to_string()),
-                            ],
-                        )
-                        .await;
-                    let Ok(data) = data else { break };
-                    let items = data
-                        .pointer("/albumList2/album")
-                        .and_then(Value::as_array)
-                        .cloned()
-                        .unwrap_or_default();
-                    let count = items.len();
-                    for a in items {
-                        let id = text(&a, "id");
-                        if seen.insert(id.clone()) {
-                            all.push(id);
-                        }
-                    }
-                    if count < 500 {
-                        complete = true;
-                        break;
-                    }
-                }
-                if complete {
-                    let mut c = cat.lock().await;
-                    c.ranks.insert(mode.clone(), all);
-                    self.persist(ns, &c).await?;
-                }
+                let all=self.album_pages(session,&mode).await?.iter().map(|a|text(a,"id")).collect();
+                let mut c=cat.lock().await;c.ranks.insert(mode.clone(),all);self.persist(ns,&c).await?;
             }
             let c = cat.lock().await;
             let mut seen = BTreeSet::new();
@@ -575,7 +499,23 @@ impl Library {
                 json!({"albumList2":{"album":albums.into_iter().skip(param("offset",0)).take(param("size",60).min(500)).collect::<Vec<_>>()}}),
             );
         }
-        let value = cat.lock().await.call(endpoint, params);
+        if endpoint == "search3" { if let Some(session)=&session {
+            let mut data=self.api.json_with(session,endpoint,params).await?;
+            let result=data.get_mut("searchResult3").and_then(Value::as_object_mut).ok_or("Navidrome returned no search results.")?;
+            let c=cat.lock().await;let mut seen=BTreeSet::new();
+            if let Some(albums)=result.get_mut("album").and_then(Value::as_array_mut) {
+                *albums=albums.iter().map(|a|c.album(&text(a,"id")).unwrap_or_else(||a.clone())).filter(|a|seen.insert(text(a,"id"))).collect();
+            }
+            return Ok(data);
+        }}
+        // An album found by a live search may be newer than an in-flight full index.
+        if matches!(endpoint,"getAlbum"|"getSong"|"getArtist") { let id=params.iter().find(|(k,_)|k=="id").map(|(_,v)|v.as_str()).unwrap_or("");
+            let missing = {let c=cat.lock().await; match endpoint {"getSong"=>c.song(id).is_none(),"getArtist"=>c.artist(id).is_none(),_=>c.album(id).is_none()}};
+            if missing { if let Some(session)=&session {return self.api.json_with(session,endpoint,params).await;} }
+        }
+        let c = cat.lock().await;
+        let value = c.call(endpoint, params);
+        crate::diagnostics::event("catalog-read", json!({"endpoint":endpoint,"cache":"hit","revision":c.sync_revision,"recentlyAdded":if endpoint=="getAlbumList2" && params.iter().any(|(k,v)|k=="type" && v=="newest"){value.as_ref().and_then(|v|v.pointer("/albumList2/album")).and_then(Value::as_array).map(Vec::len)}else{None}}));
         value.ok_or_else(|| {
             "This item is not in the cached library. Refresh the library while connected.".into()
         })

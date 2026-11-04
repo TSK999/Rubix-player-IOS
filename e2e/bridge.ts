@@ -58,6 +58,39 @@ export async function installBridge(
   await page.addInitScript(
     ({ connected, tracks, albums, preferences, appearance }) => {
       const w = window as unknown as Record<string, any>;
+      w.__serverHasFrozy = localStorage.getItem('test.frozySynced') === 'true';
+      let importedVisible = w.__serverHasFrozy;
+      let syncRevision = importedVisible ? 2 : 1;
+      const frozyAlbums = [
+        {
+          id: 'frozy-pink',
+          name: 'kompa pasión',
+          artist: 'Frozy',
+          coverArt: 'frozy-pink',
+          year: 2024,
+          songCount: 1,
+          duration: 12,
+        },
+        {
+          id: 'frozy-blue',
+          name: 'Kompa (Rarin Version)',
+          artist: 'Frozy',
+          coverArt: 'frozy-blue',
+          year: 2024,
+          songCount: 1,
+          duration: 12,
+        },
+      ];
+      const frozyTracks = frozyAlbums.map((a) => ({
+        ...tracks[1],
+        id: `song-${a.id}`,
+        title: 'kompa pasión',
+        artist: 'Frozy',
+        album: a.name,
+        albumId: a.id,
+        coverArt: a.coverArt,
+      }));
+      const visibleAlbums = () => (importedVisible ? [...frozyAlbums, ...albums] : albums);
       w.isTauri = true;
       w.__testCalls = [];
       w.__testAudio = [];
@@ -167,10 +200,29 @@ export async function installBridge(
             snapshot.server = null;
             return;
           }
+          if (command === 'library_sync') {
+            if (w.__syncFailure) throw w.__syncFailure;
+            if (w.__holdSync)
+              await new Promise<void>((resolve) => {
+                w.__releaseSync = resolve;
+              });
+            importedVisible = !!w.__serverHasFrozy;
+            localStorage.setItem('test.frozySynced', String(importedVisible));
+            syncRevision++;
+            return {
+              fresh: true,
+              syncRevision,
+              albums: visibleAlbums().length,
+              sourceAlbums: visibleAlbums().length,
+              tracks: importedVisible ? 4 : 2,
+              completedAt: 1700000000,
+            };
+          }
           if (command === 'library_status')
             return {
               cachedAvailable: !!snapshot.server,
-              albumCount: 6,
+              albumCount: visibleAlbums().length,
+              syncRevision,
               sourceAlbumCount: 6,
               trackCount: 2,
               refreshedAt: 1700000000,
@@ -292,9 +344,23 @@ export async function installBridge(
             case 'ping':
               return { status: 'ok' };
             case 'getAlbumList2':
-              return { albumList2: { album: Number(p.offset) ? [] : albums } };
+              return {
+                albumList2: {
+                  album: visibleAlbums().slice(
+                    Number(p.offset) || 0,
+                    (Number(p.offset) || 0) + (Number(p.size) || 500),
+                  ),
+                },
+              };
             case 'getAlbum':
-              return { album: { ...albums.find((a: any) => a.id === p.id), song: tracks } };
+              return {
+                album: {
+                  ...visibleAlbums().find((a: any) => a.id === p.id),
+                  song: p.id.startsWith('frozy-')
+                    ? frozyTracks.filter((t) => t.albumId === p.id)
+                    : tracks,
+                },
+              };
             case 'getSong':
               return { song: tracks.find((t: any) => t.id === p.id) ?? tracks[0] };
             case 'getArtists':
@@ -322,6 +388,14 @@ export async function installBridge(
                 starred2: { album: albums.slice(0, 2), song: tracks.slice(0, 1), artist: [] },
               };
             case 'search3':
+              if (w.__serverHasFrozy && /frozy|kompa|pasión/i.test(p.query))
+                return {
+                  searchResult3: {
+                    album: frozyAlbums,
+                    song: frozyTracks,
+                    artist: [{ id: 'frozy', name: 'Frozy' }],
+                  },
+                };
               return {
                 searchResult3: p.query
                   ? {

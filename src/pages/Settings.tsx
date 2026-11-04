@@ -8,7 +8,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { enable, disable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { ChevronDown, LoaderCircle, RefreshCw, Server, Unplug } from 'lucide-react';
 import { connection, queryClient } from '../services/navidrome/api';
-import { useApp, messageOf, refreshLibrary } from '../stores/app';
+import { useApp, messageOf } from '../stores/app';
+import { refreshLibrary, clearLibraryCache } from '../platforms/desktop/synchronization';
 import { player } from '../services/playback/engine';
 import type { Preferences } from '../types/app';
 import { VisualizerControls } from '../components/audio/AudioPanel';
@@ -421,16 +422,15 @@ export function Settings() {
           </Setting>
           <Setting
             title="Local cache"
-            description="Clear artwork, metadata, and this device’s recent playback history."
+            description="Clear library and cover-art caches, then load fresh data. Playback history and settings are kept."
           >
             <button
               className="button secondary"
               disabled={!!busy}
               onClick={() =>
                 void run('cache', async () => {
-                  player.forgetHistory();
-                  await refreshLibrary();
-                  useApp.getState().notify('Local cache cleared.');
+                  await clearLibraryCache();
+                  useApp.getState().notify('Library cache cleared and synchronized.');
                 })
               }
             >

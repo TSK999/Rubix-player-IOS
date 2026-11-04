@@ -3,7 +3,8 @@ import { DesktopLibraryRuntime, useLibraryStatus } from './platforms/desktop/lib
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { RefreshCw, X } from 'lucide-react';
-import { useApp, messageOf, refreshLibrary } from './stores/app';
+import { useApp, messageOf } from './stores/app';
+import { refreshLibrary } from './platforms/desktop/synchronization';
 import { usePlayback } from './stores/playback';
 import { desktopAvailable } from './services/navidrome/api';
 import { player } from './services/playback/engine';
@@ -260,8 +261,14 @@ export default function App() {
                   )}
                   {libraryStatus.data?.scan?.running && (
                     <div className="library-banner" role="status">
-                      Organizing library · {libraryStatus.data.scan.completed} /{' '}
-                      {libraryStatus.data.scan.total || '…'} albums
+                      {libraryStatus.data.scan.operation || 'Synchronizing library'} ·{' '}
+                      {libraryStatus.data.scan.completed} / {libraryStatus.data.scan.total || '…'}{' '}
+                      albums
+                    </div>
+                  )}
+                  {libraryStatus.data?.scan?.error && !libraryStatus.data.scan.running && (
+                    <div className="library-banner" role="alert">
+                      {libraryStatus.data.scan.error} Cached library data is retained.
                     </div>
                   )}
                   <div className="main-content" ref={content}>

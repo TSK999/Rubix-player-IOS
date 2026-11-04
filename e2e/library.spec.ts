@@ -152,11 +152,12 @@ test('a library index finishing after startup retries the failed album view auto
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
   await expect(page.getByText('The library is still being organized.').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Test Album', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Rebuilding logical albums · 1 / 6 albums')).toBeVisible();
   await page.evaluate(() => {
     (window as any).__indexFinished = true;
   });
   await expect(
     page.getByRole('button', { name: 'Open Test Album', exact: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText('Organizing library · 1 / 6 albums')).toHaveCount(0);
+  await expect(page.getByText('Rebuilding logical albums · 1 / 6 albums')).toHaveCount(0);
 });

@@ -10,10 +10,12 @@ Push-Location $source
 try {
     Invoke-Checked 'npm.cmd' @('ci')
     Invoke-Checked 'npm.cmd' @('run', 'check')
+    Invoke-Checked 'npx.cmd' @('prettier', '--check', 'src', 'tests', 'e2e', '*.ts', '*.json')
     Invoke-Checked 'cargo.exe' @('test', '-p', 'rubix-core', '--locked', '--lib')
     Invoke-Checked 'cargo.exe' @('check', '-p', 'rubix-player', '--locked')
     Invoke-Checked 'npx.cmd' @('playwright', 'install', 'chromium')
     Invoke-Checked 'npx.cmd' @('playwright', 'test', 'e2e/startup.spec.ts', '--grep', 'image fallback')
+    Invoke-Checked 'npx.cmd' @('playwright', 'test', 'e2e/library-sync.spec.ts', 'e2e/library.spec.ts')
     Invoke-Checked 'npm.cmd' @('run', 'test:e2e')
     Invoke-Checked 'npm.cmd' @('run', 'desktop:build', '--', '--ci')
     $executable = Get-Item '.\target\release\rubix-player.exe' -ErrorAction Stop

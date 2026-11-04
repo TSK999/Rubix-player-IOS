@@ -118,6 +118,7 @@ async fn preflight(
 struct Options {
     quality: Option<String>,
     size: Option<u32>,
+    revision: Option<u64>,
 }
 
 fn allowed_origin(origin: &str) -> bool {
@@ -181,22 +182,23 @@ async fn media(
         ))
     );
     let cache_path = state.navidrome.cache_root.join("artwork").join(&cache_key);
+    let cache_generation = state.navidrome.cache_generation();
     if kind == "cover" {
-        if let (Ok(bytes), Ok(mime)) = (
+        let _read = state.navidrome.cache_io.read().await;
+        if let (Ok(bytes), Ok(meta)) = (
             tokio::fs::read(&cache_path).await,
-            tokio::fs::read_to_string(cache_path.with_extension("mime")).await,
+            tokio::fs::read(&cache_path.with_extension("mime")).await,
         ) {
-            return build_response(
-                StatusCode::OK,
-                &mime,
-                if method == Method::HEAD {
-                    Body::empty()
-                } else {
-                    Body::from(bytes)
-                },
-                origin,
-            );
+            if let Ok(meta) = serde_json::from_slice::<serde_json::Value>(&meta) {
+                if meta["revision"].as_u64() == Some(options.revision.unwrap_or(0)) {
+                    if let Some(mime) = meta["mime"].as_str().filter(|v|v.starts_with("image/")) {
+                        crate::diagnostics::event("cover-cache", serde_json::json!({"hit":true}));
+                        return build_response(StatusCode::OK, mime, if method == Method::HEAD {Body::empty()} else {Body::from(bytes)}, origin);
+                    }
+                }
+            }
         }
+        crate::diagnostics::event("cover-cache", serde_json::json!({"hit":false}));
     }
     let url = session
         .request_url(endpoint, &params)
@@ -242,11 +244,20 @@ async fn media(
         if bytes.len() > 12 * 1024 * 1024 {
             return Err(StatusCode::PAYLOAD_TOO_LARGE);
         }
-        if let Some(parent) = cache_path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
+        // A cache clear can finish while the upstream response is arriving.
+        // Serialize the image+MIME pair and discard writes from its old generation.
+        let _write = state.navidrome.cache_io.write().await;
+        if cache_generation == state.navidrome.cache_generation() {
+            let write = async {
+                if let Some(parent) = cache_path.parent() {tokio::fs::create_dir_all(parent).await?;}
+                tokio::fs::write(&cache_path, &bytes).await?;
+                let meta = serde_json::to_vec(&serde_json::json!({"mime":mime,"revision":options.revision.unwrap_or(0)})).map_err(std::io::Error::other)?;
+                tokio::fs::write(cache_path.with_extension("mime"), meta).await
+            }.await;
+            if let Err(error) = write {
+                crate::diagnostics::event("cover-cache-write-error", serde_json::json!({"kind":format!("{:?}",error.kind()),"error":error.to_string()}));
+            }
         }
-        let _ = tokio::fs::write(&cache_path, &bytes).await;
-        let _ = tokio::fs::write(cache_path.with_extension("mime"), &mime).await;
         Body::from(bytes)
     } else {
         // Backpressure is preserved: no whole-track download or credential-bearing URL reaches JavaScript.

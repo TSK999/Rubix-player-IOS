@@ -222,10 +222,9 @@ fn save_preferences(
 
 #[tauri::command]
 async fn clear_cache(state: tauri::State<'_, Arc<Backend>>) -> Result<(), String> {
-    state.api.clear_cache().await?;
-    if let Ok((ns, Some(session))) = desktop_library::context(&state).await {
-        state.library.start_scan(&ns, session);
-    }
+    let (ns, session) = desktop_library::context(&state).await?;
+    state.library.synchronize(&ns,session.ok_or("Reconnect to Navidrome before clearing the library cache.")?,true).await?;
+    desktop_library::check(&state,&ns).await?;
     Ok(())
 }
 
@@ -402,6 +401,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library_sync,
             library_status,
             library_metadata,
             lyrics_get,

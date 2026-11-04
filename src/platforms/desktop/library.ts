@@ -1,4 +1,10 @@
-import { useEffect, useRef } from 'react';
+import {
+  hydrateArtworkRevision,
+  observeLibraryRevision,
+  libraryQuery,
+  syncInProgress,
+} from './synchronization';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { native, queryClient } from '../../services/navidrome/api';
@@ -65,6 +71,7 @@ export interface LibraryStatus {
   sourceAlbumCount: number;
   trackCount: number;
   refreshedAt: number;
+  syncRevision?: number;
   reviewCount: number;
   canUndo: boolean;
   scan: Progress;
@@ -178,20 +185,22 @@ export function artworkSource(path?: string) {
 export function DesktopLibraryRuntime() {
   useLyrics(); // React Query deduplicates this prefetch with the visible lyrics panel.
   const status = useLibraryStatus();
+  const scope = useLibraryScope();
+  useLayoutEffect(() => {
+    hydrateArtworkRevision(scope);
+  }, [scope]);
   const previous = useRef<number | undefined>(undefined);
   useEffect(() => {
+    const revision = status.data?.syncRevision ?? 0;
+    if (revision) observeLibraryRevision(scope, revision);
     const current = status.data?.refreshedAt;
-    if (current && current !== previous.current) {
+    if (current && current !== previous.current && !syncInProgress(scope)) {
       const changed = previous.current !== undefined;
       void queryClient.invalidateQueries({
-        predicate: (q) =>
-          ['albums', 'album', 'artist', 'artists', 'search', 'favorites'].includes(
-            String(q.queryKey[0]),
-          ) &&
-          (changed || q.state.status === 'error'),
+        predicate: (q) => libraryQuery(q) && (changed || q.state.status === 'error'),
       });
     }
     previous.current = current;
-  }, [status.data?.refreshedAt]);
+  }, [status.data?.refreshedAt, status.data?.syncRevision, scope]);
   return null;
 }

@@ -3,7 +3,7 @@ use reqwest::{Client, Response};
 use serde_json::Value;
 use std::{
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::RwLock;
@@ -118,6 +118,8 @@ pub struct Navidrome {
     pub client: Client,
     pub session: RwLock<Option<Session>>,
     pub cache_root: PathBuf,
+    pub(crate) cache_io: RwLock<()>,
+    cache_generation: AtomicU64,
 }
 
 impl Navidrome {
@@ -134,6 +136,8 @@ impl Navidrome {
             client,
             session: RwLock::new(None),
             cache_root,
+            cache_io: RwLock::new(()),
+            cache_generation: AtomicU64::new(0),
         })
     }
 
@@ -152,6 +156,7 @@ impl Navidrome {
         params: &Params,
     ) -> Result<Value, String> {
         validate_call(endpoint, params)?;
+        crate::diagnostics::event("request", serde_json::json!({"endpoint":endpoint,"offset":params.iter().find(|(k,_)|k=="offset"||k=="songOffset").and_then(|(_,v)|v.parse::<u64>().ok()),"size":params.iter().find(|(k,_)|k=="size"||k=="songCount").and_then(|(_,v)|v.parse::<u64>().ok())}));
         let url = session.request_url(endpoint, params)?;
         let response = self
             .client
@@ -166,6 +171,7 @@ impl Navidrome {
                     "Cannot connect to server. Check the address and try again."
                 }
             })?;
+        crate::diagnostics::event("response", serde_json::json!({"endpoint":endpoint,"status":response.status().as_u16()}));
         check_status(&response)?;
         let data: Value = response
             .json()
@@ -189,6 +195,7 @@ impl Navidrome {
             }
             .into());
         }
+        crate::diagnostics::event("received", serde_json::json!({"endpoint":endpoint,"albums":payload.pointer("/albumList2/album").or_else(||payload.pointer("/searchResult3/album")).and_then(Value::as_array).map(Vec::len).unwrap_or(0),"tracks":payload.pointer("/album/song").or_else(||payload.pointer("/searchResult3/song")).and_then(Value::as_array).map(Vec::len).unwrap_or(0)}));
         Ok(payload.clone())
     }
 
@@ -207,10 +214,11 @@ impl Navidrome {
                 | "getStarred2"
         ) || (endpoint == "search3"
             && params.iter().any(|(k, v)| k == "query" && v.is_empty()));
+        let generation = self.cache_generation();
         let key = format!(
             "{:x}.json",
             md5::compute(
-                serde_json::to_vec(&(endpoint, params))
+                serde_json::to_vec(&(endpoint, params, generation))
                     .map_err(|_| "Cannot cache library metadata.")?
             )
         );
@@ -220,39 +228,67 @@ impl Navidrome {
             .unwrap_or_default()
             .as_secs();
         if cacheable {
+            let _read = self.cache_io.read().await;
             if let Ok(bytes) = tokio::fs::read(&path).await {
                 if let Ok(cached) = serde_json::from_slice::<Value>(&bytes) {
                     if cached.get("expires").and_then(Value::as_u64).unwrap_or(0) > now {
                         if let Some(payload) = cached.get("payload") {
+                            crate::diagnostics::event("cache", serde_json::json!({"endpoint":endpoint,"hit":true}));
                             return Ok(payload.clone());
                         }
                     }
                 }
             }
         }
+        crate::diagnostics::event("cache", serde_json::json!({"endpoint":endpoint,"hit":false}));
         let payload = self.json_with(&session, endpoint, params).await?;
         if cacheable {
-            let _ = tokio::fs::create_dir_all(&dir).await;
-            if let Ok(bytes) =
-                serde_json::to_vec(&serde_json::json!({"expires":now + 60,"payload":payload}))
-            {
-                let _ = tokio::fs::write(path, bytes).await;
+            let _write = self.cache_io.write().await;
+            if generation == self.cache_generation() {
+                let write = async {
+                    tokio::fs::create_dir_all(&dir).await?;
+                    let bytes = serde_json::to_vec(&serde_json::json!({"expires":now + 60,"payload":payload})).map_err(std::io::Error::other)?;
+                    tokio::fs::write(&path, bytes).await
+                }.await;
+                if let Err(error) = write {
+                    crate::diagnostics::event("cache-write-error", serde_json::json!({"endpoint":endpoint,"kind":format!("{:?}",error.kind()),"error":error.to_string()}));
+                }
             }
-        } else if matches!(
-            endpoint,
-            "createPlaylist" | "updatePlaylist" | "star" | "unstar" | "scrobble"
-        ) {
-            let _ = tokio::fs::remove_dir_all(dir).await;
+        } else if matches!(endpoint, "createPlaylist" | "updatePlaylist" | "star" | "unstar" | "scrobble") {
+            // In-flight older GETs cannot refill a cache invalidated by a mutation.
+            self.invalidate_cache().await;
         }
         Ok(payload)
     }
 
+    pub(crate) fn cache_generation(&self) -> u64 { self.cache_generation.load(Ordering::Acquire) }
+    pub async fn invalidate_cache(&self) {
+        let _write = self.cache_io.write().await;
+        self.cache_generation.fetch_add(1, Ordering::AcqRel);
+    }
     pub async fn clear_cache(&self) -> Result<(), String> {
-        match tokio::fs::remove_dir_all(&self.cache_root).await {
-            Ok(_) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err("Cannot clear the local cache.".into()),
+        // Every request/cover read and write shares this gate. Network streaming
+        // never holds it. Only these disposable directories are removed.
+        let _write = self.cache_io.write().await;
+        self.cache_generation.fetch_add(1, Ordering::AcqRel);
+        for category in ["metadata", "artwork"] {
+            let path = self.cache_root.join(category);
+            let mut failure = None;
+            for attempt in 0..3 {
+                match tokio::fs::remove_dir_all(&path).await {
+                    Ok(()) => { failure = None; break; }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => { failure = None; break; }
+                    Err(error) => failure = Some(error),
+                }
+                if attempt < 2 { tokio::time::sleep(Duration::from_millis(40 * (attempt + 1))).await; }
+            }
+            if let Some(error) = failure {
+                crate::diagnostics::event("cache-clear-error", serde_json::json!({"category":category,"path":path,"kind":format!("{:?}",error.kind()),"error":error.to_string()}));
+                return Err(format!("Cannot clear the {category} cache at {}: {error} ({:?}). Retry after the file lock or permissions issue is resolved.", path.display(), error.kind()));
+            }
         }
+        crate::diagnostics::event("cache-cleared", serde_json::json!({"categories":["metadata","artwork"]}));
+        Ok(())
     }
 }
 

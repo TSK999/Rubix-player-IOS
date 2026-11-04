@@ -11,3 +11,5 @@ pub mod backgrounds;
 pub mod startup;
 
 pub mod desktop;
+
+pub mod diagnostics;

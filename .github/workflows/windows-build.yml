@@ -70,6 +70,9 @@ jobs:
           path: |
             crates/rubix-core/src/desktop/
             crates/rubix-core/src/lib.rs
+            crates/rubix-core/src/diagnostics.rs
+            crates/rubix-core/src/navidrome.rs
+            crates/rubix-core/src/proxy.rs
             src-tauri/src/desktop_library.rs
             src-tauri/src/lib.rs
             src-tauri/src/credentials.rs

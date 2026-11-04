@@ -1,7 +1,7 @@
 name: Desktop library UI tests
 on:
   push:
-    branches: ['feature/windows-library-metadata']
+    branches: ['feature/windows-library-metadata', 'fix/windows-library-sync']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,9 @@ jobs:
           path: |
             crates/rubix-core/src/desktop/
             crates/rubix-core/src/lib.rs
+            crates/rubix-core/src/diagnostics.rs
+            crates/rubix-core/src/navidrome.rs
+            crates/rubix-core/src/proxy.rs
             src-tauri/src/desktop_library.rs
             src-tauri/src/lib.rs
             src-tauri/src/credentials.rs
@@ -40,8 +43,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Previously failing startup image fallback test first
         run: npx playwright test e2e/startup.spec.ts --grep "image fallback"
-      - name: Library and lyrics E2E tests first
-        run: npx playwright test e2e/library.spec.ts
+      - name: Library synchronization regression tests first
+        run: npx playwright test e2e/library-sync.spec.ts e2e/library.spec.ts
       - name: Complete desktop E2E regression suite
         run: npm run test:e2e
       - uses: actions/upload-artifact@v4

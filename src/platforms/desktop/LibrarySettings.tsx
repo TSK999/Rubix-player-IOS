@@ -1,3 +1,4 @@
+import { refreshLibrary, clearLibraryCache } from './synchronization';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { queryClient } from '../../services/navidrome/api';
@@ -101,6 +102,18 @@ export function LibrarySettings() {
   return (
     <section className="settings-section metadata-settings" aria-label="Library & Metadata">
       <h2>Library &amp; Metadata</h2>
+      <div className="metadata-actions">
+        <button
+          className="button secondary"
+          disabled={busy}
+          onClick={() => void run(refreshLibrary, 'Library synchronized.')}
+        >
+          Synchronize library
+        </button>
+        <button className="button secondary" disabled={busy} onClick={() => setClear('library')}>
+          Clear library cache
+        </button>
+      </div>
       <p className="muted">
         Desktop enrichment and grouping. Music files and their tags are unchanged.
       </p>
@@ -177,7 +190,7 @@ export function LibrarySettings() {
         <button
           className="button secondary"
           disabled={busy || running}
-          onClick={() => void run(() => desktopLibrary.manage('rebuild'))}
+          onClick={() => void run(() => refreshLibrary())}
         >
           Rebuild logical album grouping
         </button>
@@ -400,7 +413,8 @@ export function LibrarySettings() {
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    await desktopLibrary.manage('clear', clear, true);
+                    if (clear === 'library') await clearLibraryCache();
+                    else await desktopLibrary.manage('clear', clear, true);
                     setClear(undefined);
                     await queryClient.invalidateQueries({
                       queryKey: clear === 'lyrics' ? ['desktop-lyrics'] : ['desktop-metadata'],

@@ -188,6 +188,8 @@ pub struct Overrides {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Catalog {
+    pub sync_revision: u64,
+    pub favorite_revision: u64,
     pub ranks: BTreeMap<String, Vec<String>>,
     pub raw: Vec<Value>,
     pub artists: Vec<Value>,
@@ -484,6 +486,10 @@ impl Catalog {
             "getAlbumList2" => {
                 let mut albums = self.albums.clone();
                 match param("type") {
+                    "newest" if self.ranks.contains_key("newest") => {
+                        let ranks=self.ranks["newest"].iter().enumerate().filter_map(|(index,id)|self.source_to_logical.get(id).map(|logical|(logical.clone(),index))).fold(BTreeMap::new(),|mut map,(id,index)|{map.entry(id).or_insert(index);map});
+                        albums.sort_by_key(|a|ranks.get(&text(a,"id")).copied().unwrap_or(usize::MAX));
+                    },
                     "alphabeticalByArtist" => albums.sort_by_key(|a| {
                         (normalize(&text(a, "artist")), normalize(&text(a, "name")))
                     }),
