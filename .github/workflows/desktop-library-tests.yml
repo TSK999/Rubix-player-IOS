@@ -41,6 +41,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Previously failing playback test first
+        run: npx playwright test e2e/player.spec.ts --grep "FLAC and MP3 decode"
       - name: Previously failing startup tests first
         run: npx playwright test e2e/startup.spec.ts
       - name: Library synchronization regression tests first

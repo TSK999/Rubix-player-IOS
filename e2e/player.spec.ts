@@ -21,7 +21,7 @@ test('FLAC and MP3 decode and playback survives library navigation', async ({ pa
   await installBridge(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Test Album', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Play', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Play Test Tone FLAC', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await expect
     .poll(() =>

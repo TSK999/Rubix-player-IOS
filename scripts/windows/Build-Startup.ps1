@@ -14,6 +14,7 @@ try {
     Invoke-Checked 'cargo.exe' @('test', '-p', 'rubix-core', '--locked', '--lib')
     Invoke-Checked 'cargo.exe' @('check', '-p', 'rubix-player', '--locked')
     Invoke-Checked 'npx.cmd' @('playwright', 'install', 'chromium')
+    Invoke-Checked 'npx.cmd' @('playwright', 'test', 'e2e/player.spec.ts', '--grep', 'FLAC and MP3 decode')
     Invoke-Checked 'npx.cmd' @('playwright', 'test', 'e2e/startup.spec.ts')
     Invoke-Checked 'npx.cmd' @('playwright', 'test', 'e2e/library-sync.spec.ts', 'e2e/library.spec.ts')
     Invoke-Checked 'npm.cmd' @('run', 'test:e2e')
