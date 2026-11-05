@@ -1,0 +1,65 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rubix Player",
+  "version": "0.4.1",
+  "identifier": "com.rubix.player",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Rubix Player",
+        "width": 1340,
+        "height": 860,
+        "minWidth": 920,
+        "minHeight": 650,
+        "decorations": false,
+        "resizable": true,
+        "center": true,
+        "backgroundColor": "#191919"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src asset: http://asset.localhost 'self' data: blob: http://127.0.0.1:*; media-src http://127.0.0.1:*; connect-src asset: http://asset.localhost ipc: http://ipc.localhost http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-src 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src asset: http://asset.localhost 'self' data: blob: http://127.0.0.1:*; media-src http://127.0.0.1:*; connect-src asset: http://asset.localhost ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; object-src 'none'; frame-src 'none'",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$APPDATA/backgrounds/**", "$APPDATA/enrichment/artwork/**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "category": "Music",
+    "shortDescription": "Desktop Navidrome music player",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["English"],
+        "installMode": "currentUser"
+      },
+      "wix": {
+        "language": "en-US"
+      },
+      "minimumWebview2Version": "124.0.0.0"
+    }
+  }
+}

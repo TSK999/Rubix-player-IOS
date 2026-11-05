@@ -1,0 +1,21 @@
+{
+  "theme": {
+    "id": "amber",
+    "name": "Rubix Amber",
+    "colors": {
+      "background": "#191919",
+      "sidebar": "#202020",
+      "surface": "#262626",
+      "border": "#363636",
+      "accent": "#F0A63C",
+      "hover": "#303030",
+      "text": "#F2F0EC",
+      "textMuted": "#A7A39D",
+      "progress": "#F0A63C",
+      "visualizer": "#F0A63C"
+    }
+  },
+  "background": "#191919",
+  "text": "#F2F0EC",
+  "textMuted": "#A7A39D"
+}

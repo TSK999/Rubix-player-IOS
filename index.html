@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Rubix Player</title>
+    <!-- desktop-startup:start -->
+    <script src="/startup-theme.js"></script>
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/src/startup/splash.css" />
+    <!-- desktop-startup:end -->
+  </head>
+  <body>
+    <!-- desktop-startup:start -->
+    <section id="startup-screen" class="startup-screen" aria-label="Rubix Player startup">
+      <div class="startup-brand">
+        <img
+          id="startup-logo"
+          class="startup-logo"
+          src="/src-tauri/icons/app-icon.png"
+          alt=""
+          width="350"
+          height="350"
+          decoding="sync"
+          fetchpriority="high"
+        />
+        <h1 class="startup-wordmark" aria-label="rubix player">
+          <span style="--letter: 0">r</span><span style="--letter: 1">u</span
+          ><span style="--letter: 2">b</span><span style="--letter: 3">i</span
+          ><span style="--letter: 4">x</span><span style="--letter: 5">&#160;</span
+          ><span style="--letter: 6">p</span><span style="--letter: 7">l</span
+          ><span style="--letter: 8">a</span><span style="--letter: 9">y</span
+          ><span style="--letter: 10">e</span><span style="--letter: 11">r</span>
+        </h1>
+      </div>
+      <div class="startup-state">
+        <div id="startup-status" role="status" aria-live="polite">
+          <span data-startup-placeholder>Loading assets...</span>
+        </div>
+        <div class="startup-progress" aria-hidden="true"></div>
+        <div id="startup-actions" class="startup-actions" hidden>
+          <button type="button" data-startup-reload>Reload application</button>
+        </div>
+      </div>
+    </section>
+    <!-- desktop-startup:end -->
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

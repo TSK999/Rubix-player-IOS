@@ -1,0 +1,124 @@
+name: iOS unsigned device build
+
+on:
+  # An explicit push to this build branch starts a requested build through
+  # clients that cannot dispatch Actions. Normal main commits stay manual.
+  push:
+    branches: ['build/ios-unsigned']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Source branch, tag or commit to build
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: rubix-ios-manual
+  cancel-in-progress: false
+
+jobs:
+  shared-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      revision: ${{ steps.revision.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - id: revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.99.1'
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Shared frontend checks
+        run: |
+          mkdir -p ios-build/reports
+          npm run build
+          npx tsc -p tsconfig.tests.json
+          npx vitest run --reporter=default --reporter=json --outputFile=ios-build/reports/frontend.json
+      - name: Rust core regression suite
+        run: cargo test -p rubix-core --locked --lib 2>&1 | tee ios-build/reports/rust.log
+      - name: Web regression checks
+        run: |
+          npm run web:build
+          node --test --test-reporter=tap server/*.test.mjs 2>&1 | tee ios-build/reports/web.log
+      - name: All desktop Playwright regressions
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ios-build/reports/playwright.json
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test --reporter=line,json
+      - name: Prepare bundled iOS shell and validate packaging code
+        run: |
+          npm run ios:sync
+          npm run ios:verify
+          python3 -m unittest discover -s scripts/ios -p 'test_*.py' -v
+          node scripts/ios/record-checks.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-shared-checks-${{ steps.revision.outputs.sha }}
+          path: ios-build/reports/
+          if-no-files-found: error
+          retention-days: 7
+
+  device:
+    needs: shared-checks
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      RUBIX_IOS_BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Build exactly the checked revision even if the requested branch moves.
+          ref: ${{ needs.shared-checks.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-shared-checks-${{ needs.shared-checks.outputs.revision }}
+          path: ios-build/reports
+      - run: npm ci
+      - run: npm run ios:sync
+      - run: npm run ios:verify
+      - name: Test native transport and audio, compile device application and validate unsigned IPA
+        run: python3 scripts/ios/build-device.py
+      - name: Upload validated device artifact and build report
+        uses: actions/upload-artifact@v4
+        with:
+          name: RubixPlayer-iOS-unsigned-${{ github.run_number }}
+          path: |
+            ios-build/*-unsigned.ipa
+            ios-build/*.sha256
+            ios-build/build-report.json
+            ios-build/reports/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain native failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-native-failure-${{ github.run_number }}
+          path: ios-build/reports/
+          if-no-files-found: warn
+          retention-days: 7

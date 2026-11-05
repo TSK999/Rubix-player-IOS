@@ -1,0 +1,19 @@
+{
+  "milestone": 3,
+  "date": "2026-10-31",
+  "frontend": {
+    "passed": 130,
+    "failed": 0,
+    "files": 26,
+    "productionBuild": "passed",
+    "testTypeScript": "passed"
+  },
+  "targetedIOSFrontend": {
+    "passed": 39,
+    "failed": 0
+  },
+  "native": "26 tests required on macOS; actual current-revision Actions report is authoritative",
+  "physicalDevice": "not tested",
+  "privateTailscaleServer": "not tested",
+  "signing": "not performed"
+}
