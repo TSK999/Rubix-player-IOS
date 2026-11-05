@@ -60,6 +60,11 @@ for (const { name, preferences } of themeCases) {
       .poll(() => page.evaluate(() => (window as any).__startupFixtureRequested))
       .toBe(true);
     await expect(page.getByRole('heading', { name: 'Home', exact: true })).toHaveCount(0);
+    // Capture every initial-frame sample before starting the exit crossfade,
+    // when the document legitimately switches to the main interface color.
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__startupPaints.length))
+      .toBe(20);
     await page.evaluate(() => (window as any).__releaseStartupFixture());
     await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
     const paints = await page.evaluate(() => (window as any).__startupPaints as string[]);
