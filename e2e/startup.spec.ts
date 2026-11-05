@@ -35,9 +35,32 @@ themeCases.push({ name: 'Unavailable saved theme', preferences: missing });
 for (const { name, preferences } of themeCases) {
   test(`startup uses ${name} from its first document frames`, async ({ page }) => {
     await installBridge(page, true, preferences);
+    // Observe the transient splash while real startup work is pending. A fast
+    // fixture can otherwise finish before page.goto's load event on Windows.
+    await page.addInitScript(() => {
+      const w = window as any;
+      const bridge = w.__TAURI_INTERNALS__;
+      const invoke = bridge.invoke;
+      const pending = new Promise<void>((resolve) => {
+        w.__releaseStartupFixture = resolve;
+      });
+      w.__startupFixtureRequested = false;
+      bridge.invoke = async (command: string, args: any) => {
+        if (command === 'bootstrap') {
+          w.__startupFixtureRequested = true;
+          await pending;
+        }
+        return invoke(command, args);
+      };
+    });
     const appearance = resolveLaunchTheme(preferences);
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'rubix player', exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__startupFixtureRequested))
+      .toBe(true);
+    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toHaveCount(0);
+    await page.evaluate(() => (window as any).__releaseStartupFixture());
     await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
     const paints = await page.evaluate(() => (window as any).__startupPaints as string[]);
     const rgb = [1, 3, 5].map((offset) =>

@@ -1,3 +1,0 @@
-# Keep source formatting identical in Windows and Unix checkouts.
-# Git's automatic text detection leaves binary assets unchanged.
-* text=auto eol=lf
