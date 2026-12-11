@@ -41,11 +41,12 @@ final class ProgressiveAudioDriver: @unchecked Sendable {
         guard let track = tracks.first else { throw NativeError.unsupportedAudio }
         let parameters = AVMutableAudioMixInputParameters(track: track)
         parameters.audioTapProcessor = try effects.makeTap()
-        let mix = AVMutableAudioMix(); mix.inputParameters = [parameters]; next.audioMix = mix
+        let mix = AVMutableAudioMix(); mix.inputParameters = [parameters]
+        await MainActor.run { next.audioMix = mix }
         try setAudio(audio)
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
             object: next, queue: nil) { [weak self] _ in self?.completion?() }
-        if time > 0 { player?.seek(to: CMTime(seconds: time, preferredTimescale: 600)) }
+        if time > 0 { _ = await player?.seek(to: CMTime(seconds: time, preferredTimescale: 600)) }
     }
     func play(volume: Float) throws {
         #if os(iOS)

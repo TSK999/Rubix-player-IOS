@@ -3,6 +3,9 @@ on:
   push:
     branches: ['codex/v0.5.0-connected']
   workflow_dispatch:
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 concurrency:
@@ -14,6 +17,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Native Swift tests
         run: swift test --package-path ios/RubixShellCore 2>&1 | tee native-swift.log
       - uses: actions/upload-artifact@v4
