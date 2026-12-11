@@ -1,3 +1,7 @@
+import { localListens } from './outbox';
+import { deviceIdentity } from './identity';
+import { rubixClient } from './client';
+import type { ListenRow } from './database.types';
 import { player } from '../../services/playback/engine';
 import { usePlayback } from '../../stores/playback';
 import { useApp } from '../../stores/app';
@@ -58,17 +62,45 @@ export async function verifyDestination(state: ConnectState) {
 export async function applyTransferredState(state: ConnectState) {
   await verifyDestination(state);
   await pauseLocal();
+  const user = useRubixAccount.getState().session!.user.id,
+    device = deviceIdentity();
+  let prior: ListenRow | undefined = (await localListens(user)).find(
+    (x) => x.event.playback_session_id === state.playbackSessionId && x.event.device_id === device,
+  )?.event;
+  if (!prior) {
+    const { data, error } = await rubixClient()
+      .from('player_listen_events')
+      .select('*')
+      .eq('user_id', user)
+      .eq('playback_session_id', state.playbackSessionId)
+      .eq('device_id', device)
+      .maybeSingle();
+    if (error) throw Error('Previous listening segment could not be verified. Retry the transfer.');
+    prior = data ?? undefined;
+  }
+  if (prior && (prior.server_id !== state.serverId || prior.track_id !== state.track?.id))
+    throw Error('The previous listening session belongs to another server or track.');
+  const inherited = Math.max(0, state.listenedSeconds - (prior?.listened_seconds ?? 0));
   await player.loadRemoteQueue(state.queue, state.index, false);
   if (import.meta.env.VITE_PLATFORM === 'ios') {
     const { nativePlaybackCommand } = await import('../../platforms/ios/player');
+    if (prior) {
+      const { RubixShell } = await import('../../platforms/ios/adapter');
+      await RubixShell.restoreListening?.({ event: prior });
+    }
     await nativePlaybackCommand({
       command: 'session',
       id: state.playbackSessionId,
-      inherited: state.listenedSeconds,
+      inherited,
       scrobble: state.scrobbleStatus,
     });
   } else usePlayback.setState({ playbackSessionId: state.playbackSessionId });
-  adoptListeningSession(state.playbackSessionId, state.listenedSeconds, state.scrobbleStatus);
+  adoptListeningSession(
+    state.playbackSessionId,
+    inherited,
+    state.scrobbleStatus,
+    state.listenedSeconds,
+  );
   await useApp.getState().updateAudio(state.audio);
   if (usePlayback.getState().shuffle !== state.shuffle) player.toggleShuffle();
   for (let i = 0; i < 3 && usePlayback.getState().repeat !== state.repeat; i++) {

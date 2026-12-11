@@ -84,6 +84,9 @@ export interface IOSBootstrap {
   recoveredPreferences: boolean;
 }
 export interface RubixShellBridge {
+  restoreListening?(value: {
+    event: import('../../services/rubix/database.types').ListenRow;
+  }): Promise<void>;
   configureListening?(value: { user?: string; server?: string; device?: string }): Promise<void>;
   listeningEvents?(value: { user: string }): Promise<{
     events: (import('../../services/rubix/database.types').ListenRow & {

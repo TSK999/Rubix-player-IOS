@@ -98,7 +98,7 @@ create table public.player_playback_state (
   server_id uuid not null,
   playback_session_id uuid not null,
   revision bigint not null check (revision >= 0),
-  state jsonb not null check (jsonb_typeof(state) = 'object' and octet_length(state::text) <= 131072),
+  state jsonb not null check (jsonb_typeof(state) = 'object' and octet_length(state::text) <= 262144),
   updated_at timestamptz not null default now(),
   primary key(user_id,device_id),
   foreign key(user_id,server_id) references public.player_server_instances(user_id,server_id) on delete cascade,

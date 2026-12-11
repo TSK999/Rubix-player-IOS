@@ -113,7 +113,12 @@ export async function markListenSynced(user: string, id: string, listened: numbe
 }
 export async function eventUUID(user: string, session: string, device: string) {
   const bytes = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${user}:${session}:${device}`)),
+    await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(
+        `${user.toLowerCase()}:${session.toLowerCase()}:${device.toLowerCase()}`,
+      ),
+    ),
   ).slice(0, 16);
   bytes[6] = (bytes[6] & 15) | 80;
   bytes[8] = (bytes[8] & 63) | 128;

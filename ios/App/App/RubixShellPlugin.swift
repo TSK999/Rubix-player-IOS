@@ -22,6 +22,7 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     public let identifier = "RubixShellPlugin"
     public let jsName = "RubixShell"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "restoreListening", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "configureListening", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "listeningEvents", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "acknowledgeListening", returnType: CAPPluginReturnPromise),
@@ -78,6 +79,13 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
 
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    @objc func restoreListening(_ call: CAPPluginCall) {
+        guard let value = call.getObject("event") else { call.reject("Invalid listening event."); return }
+        run(call) { services in
+            let event = try JSONDecoder().decode(PlayerListenEvent.self,from:JSONSerialization.data(withJSONObject:value))
+            try await services.player.restoreListening(event); return [:]
+        }
+    }
     @objc func configureListening(_ call: CAPPluginCall) {
         run(call) { services in
             try await services.player.configureListening(user:call.getString("user"),server:call.getString("server"),device:call.getString("device")); return [:]

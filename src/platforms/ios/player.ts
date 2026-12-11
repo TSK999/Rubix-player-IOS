@@ -8,7 +8,11 @@ export const useIOSPlayback = create<{ native: IOSPlaybackState | null }>(() => 
 export function applyNativePlayback(value: IOSPlaybackState) {
   const previous = useIOSPlayback.getState().native;
   if (previous && value.sequence < previous.sequence) return;
-  const state = { ...value, error: value.error ?? null };
+  const state = {
+    ...value,
+    playbackSessionId: value.playbackSessionId?.toLowerCase(),
+    error: value.error ?? null,
+  };
   useIOSPlayback.setState({ native: state });
   usePlayback.setState(state);
 }

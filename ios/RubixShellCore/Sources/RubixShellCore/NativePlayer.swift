@@ -37,6 +37,7 @@ public actor NativePlayer {
         try listening.configure(user:user,server:server,device:device,state:state)
     }
     public func listeningEvents(user: String) throws -> [PlayerListenEvent] { try listening.checkpoint(state); return try listening.events(user:user) }
+    public func restoreListening(_ event: PlayerListenEvent) throws { try listening.restore(event) }
     public func acknowledgeListening(user: String, ids: [String]) throws { try listening.acknowledge(user:user,ids:ids) }
     public func setSystemListener(_ value: (@Sendable (NativePlaybackState) -> Void)?) { systemListener = value; publish() }
     public func equalizerResponse() -> NativeEQResponse? { driver?.response() }
@@ -64,6 +65,7 @@ public actor NativePlayer {
            restored.queue.allSatisfy({ UUID(uuidString: $0.key) != nil && (try? $0.track.validate()) != nil }),
            (0...1).contains(restored.volume), restored.time.isFinite, restored.time >= 0, restored.duration.isFinite, restored.duration >= 0,
            ["off","all","one"].contains(restored.repeat), (try? NativeRequestPolicy.validateQuality(restored.quality)) != nil {
+            restored.playbackSessionId = restored.playbackSessionId?.lowercased()
             restored.status = "paused"; restored.error = nil; restored.downloadBytes = 0; restored.downloadTotal = nil; restored.delivered = nil
             state = restored; state.audio = audio; originalOrder = restored.queue.map(\.key)
         }; publish()
@@ -72,7 +74,7 @@ public actor NativePlayer {
     public func adoptPlaybackSession(_ id: String, inherited: Double = 0, scrobble: String = "pending") throws {
         guard UUID(uuidString: id) != nil else { throw NativeError.invalidRequest }
         guard inherited.isFinite, inherited >= 0, inherited <= 604800, ["pending","submitted","uncertain","ineligible"].contains(scrobble) else { throw NativeError.invalidRequest }
-        state.playbackSessionId = id; state.inheritedListeningSeconds = inherited; state.inheritedScrobbleStatus = scrobble; publish(); persist()
+        state.playbackSessionId = id.lowercased(); state.inheritedListeningSeconds = inherited; state.inheritedScrobbleStatus = scrobble; publish(); persist()
     }
     public func setVisible(_ value: Bool) { visible = value; if value { startTicks(); publish() } }
     public func recoverOutputConfiguration() throws {
@@ -100,13 +102,15 @@ public actor NativePlayer {
         guard state.queue.indices.contains(index), account != nil else { throw NativeError.invalidRequest }
         try listening.checkpoint(state,force:true)
         token = UUID(); let stamp = token; sourceTask?.cancel(); driver?.close()
-        streamRetries = 0; state.playbackSessionId = UUID().uuidString; state.listenedSeconds = 0; state.inheritedListeningSeconds = nil; state.inheritedScrobbleStatus = nil; lastListenTick = Date()
+        streamRetries = 0; state.playbackSessionId = UUID().uuidString.lowercased(); state.listenedSeconds = 0; state.inheritedListeningSeconds = nil; state.inheritedScrobbleStatus = nil; lastListenTick = Date()
         state.index = index; state.time = 0; state.duration = state.current?.track.duration ?? 0; state.error = nil; state.delivered = nil
         state.downloadBytes = 0; state.downloadTotal = nil; state.fromCache = false; resumeAfterInterruption = false; state.status = autoplay && !interrupted ? "loading" : "paused"; publish(); persist()
         await cache.pin(nil); if autoplay && !interrupted && stamp == token { startSource() }
     }
     private func startSource() {
-        guard let entry = state.current else { return }; state.quality = configuredQuality
+        guard let entry = state.current else { return }
+        if state.playbackSessionId == nil { state.playbackSessionId = UUID().uuidString.lowercased(); state.listenedSeconds = 0 }
+        state.quality = configuredQuality
         token = UUID(); let stamp = token, quality = state.quality; state.status = "loading"; state.error = nil; publish(); startTicks(); sourceTask?.cancel()
         let pending = prefetchKey == entry.track.id + ":" + quality ? prefetchTask : nil
         sourceTask = Task { [weak self, proxy] in
@@ -192,6 +196,7 @@ public actor NativePlayer {
     private func scheduleSeek(_ time: Double) throws { lastListenTick = Date(); lastListenPosition = time; token = UUID(); let stamp = token; try driver?.seek(time) { [weak self] in Task { await self?.completed(stamp) } } }
     private func completed(_ stamp: UUID) async {
         guard stamp == token, state.status == "playing" else { return }
+        state.time = state.duration; state.status = "stopped"; try? listening.checkpoint(state,force:true)
         if state.repeat == "one" { try? await select(state.index) }
         else if state.index + 1 < state.queue.count { try? await select(state.index + 1) }
         else if state.repeat == "all" { try? await select(0) } else { await halt(atEnd: true) }

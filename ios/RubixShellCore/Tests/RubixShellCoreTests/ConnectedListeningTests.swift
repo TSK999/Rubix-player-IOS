@@ -32,6 +32,23 @@ final class ConnectedListeningTests: XCTestCase {
         let event = try listener.events(user:user)[0]
         XCTAssertEqual(event.listened_seconds,10);XCTAssertEqual(event.eligible_seconds,55)
     }
+    func testReturningHandoffRestoresItsPriorSegmentWithoutCountingItTwice() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let listener = NativeListening(root:root), user = UUID().uuidString, server = UUID().uuidString, device = UUID().uuidString, original = UUID().uuidString
+        var state = NativePlaybackState();state.queue = [NativeQueueEntry(track:NativeTrack(id:"1",title:"Track"))];state.index = 0;state.playbackSessionId = original;state.listenedSeconds = 0;state.duration = 200
+        try listener.configure(user:user,server:server,device:device,state:state)
+        state.listenedSeconds = 40;try listener.checkpoint(state,force:true)
+        let previous = try XCTUnwrap(listener.events(user:user).first{$0.playback_session_id == original})
+        state.playbackSessionId = UUID().uuidString;state.listenedSeconds = 0;try listener.checkpoint(state,force:true)
+        try listener.acknowledge(user:user,ids:[previous.event_id]);try listener.restore(previous)
+        // Destination already contributed 40 of the source's cumulative 60 seconds.
+        state.playbackSessionId = original;state.inheritedListeningSeconds = 20;state.listenedSeconds = 0;try listener.checkpoint(state,force:true)
+        state.listenedSeconds = 10;try listener.checkpoint(state,force:true)
+        let returned = try XCTUnwrap(listener.events(user:user).first{$0.playback_session_id == original})
+        XCTAssertEqual(returned.listened_seconds,50);XCTAssertEqual(returned.eligible_seconds,70)
+        XCTAssertEqual(returned.event_id,previous.event_id);XCTAssertEqual(returned.started_at,previous.started_at)
+    }
     func testExplicitOfflineFilesRemainAfterTheSourceCacheIsRemoved() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

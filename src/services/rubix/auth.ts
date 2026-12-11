@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Session } from '@supabase/supabase-js';
+import { UUID } from './protocol';
 import { rubixClient } from './client';
 import { RUBIX_ACCOUNTS_API_URL, RUBIX_ANON_KEY } from './config';
 export interface RubixProfile {
@@ -14,7 +15,15 @@ export const useRubixAccount = create<{
   status: 'starting' | 'signed-out' | 'signed-in' | 'error';
   error: string | null;
   recovery: boolean;
-}>(() => ({ session: null, profile: null, status: 'starting', error: null, recovery: false }));
+  recordingUserId: string | null;
+}>(() => ({
+  session: null,
+  profile: null,
+  status: 'starting',
+  error: null,
+  recovery: false,
+  recordingUserId: null,
+}));
 let generation = 0;
 export async function refreshProfile() {
   const id = useRubixAccount.getState().session?.user.id,
@@ -32,13 +41,27 @@ export async function refreshProfile() {
 }
 export function startAccountSession() {
   let disposed = false;
-  const accept = (session: Session | null, recovery = false) => {
+  try {
+    const hint = localStorage.getItem('rubix.player.offline-owner');
+    if (hint && UUID.test(hint)) useRubixAccount.setState({ recordingUserId: hint });
+  } catch {
+    /* Non-secret offline identity hint is optional. */
+  }
+  const accept = (session: Session | null, recovery = false, signedOut = false) => {
     if (disposed) return;
     const previous = useRubixAccount.getState();
     const changed = session?.user.id !== previous.session?.user.id;
     if (changed) generation++;
+    const recordingUserId = session?.user.id ?? (signedOut ? null : previous.recordingUserId);
+    try {
+      if (recordingUserId) localStorage.setItem('rubix.player.offline-owner', recordingUserId);
+      else localStorage.removeItem('rubix.player.offline-owner');
+    } catch {
+      /* No credentials are ever written here. */
+    }
     useRubixAccount.setState({
       session,
+      recordingUserId,
       status: session ? 'signed-in' : 'signed-out',
       error: null,
       profile: changed || !session ? null : previous.profile,
@@ -70,7 +93,7 @@ export function startAccountSession() {
     }
 
     const { data } = client.auth.onAuthStateChange((event, session) =>
-      accept(session, event === 'PASSWORD_RECOVERY'),
+      accept(session, event === 'PASSWORD_RECOVERY', event === 'SIGNED_OUT'),
     );
     void client.auth
       .getSession()

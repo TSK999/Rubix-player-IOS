@@ -69,7 +69,12 @@ class PlaybackEngine {
         this.updatePosition();
       });
       audio.addEventListener('ended', () => {
-        if (audio === this.active) this.next(true);
+        if (audio === this.active) {
+          usePlayback.setState({
+            lastCompletedSessionId: usePlayback.getState().playbackSessionId,
+          });
+          this.next(true);
+        }
       });
       audio.addEventListener('error', () => {
         if (audio !== this.active || !currentTrack(usePlayback.getState())) return;

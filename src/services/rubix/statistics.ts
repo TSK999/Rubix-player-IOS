@@ -3,7 +3,7 @@ export function calculateStatistics(events: ListenRow[], since = 0) {
   const unique = new Map<string, ListenRow>();
   for (const event of events) {
     if (Date.parse(event.started_at) < since || !Number.isFinite(event.listened_seconds)) continue;
-    const key = `${event.user_id}:${event.event_id}`,
+    const key = `${event.user_id.toLowerCase()}:${event.event_id.toLowerCase()}`,
       old = unique.get(key);
     if (!old || event.listened_seconds > old.listened_seconds) unique.set(key, event);
   }
@@ -20,8 +20,10 @@ export function calculateStatistics(events: ListenRow[], since = 0) {
     const listened = Math.max(0, e.listened_seconds);
     if (!listened) continue;
     seconds += listened;
-    sessions.add(`${e.user_id}:${e.server_id}:${e.playback_session_id}`);
-    const key = `${e.user_id}:${e.server_id}:${e.track_id}`,
+    sessions.add(
+      `${e.user_id.toLowerCase()}:${e.server_id.toLowerCase()}:${e.playback_session_id.toLowerCase()}`,
+    );
+    const key = `${e.user_id.toLowerCase()}:${e.server_id.toLowerCase()}:${e.track_id}`,
       song = songs.get(key) ?? {
         name: e.title,
         artist: e.artist,
@@ -29,7 +31,7 @@ export function calculateStatistics(events: ListenRow[], since = 0) {
         plays: new Set<string>(),
       };
     song.seconds += listened;
-    song.plays.add(e.playback_session_id);
+    song.plays.add(e.playback_session_id.toLowerCase());
     songs.set(key, song);
     artists.set(e.artist, (artists.get(e.artist) ?? 0) + listened);
     const album = `${e.artist} — ${e.album}`;

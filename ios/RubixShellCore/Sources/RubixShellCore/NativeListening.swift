@@ -45,8 +45,14 @@ final class NativeListening: @unchecked Sendable {
             records = Dictionary(values.filter{$0.user_id == user}.prefix(10000).map{($0.event_id,$0)},uniquingKeysWith: {a,b in a.listened_seconds > b.listened_seconds ? a : b})
         }
     }
+    func restore(_ event: PlayerListenEvent) throws {
+        guard event.user_id == user, event.server_id == server, event.device_id == device,
+              UUID(uuidString:event.playback_session_id) != nil, UUID(uuidString:event.event_id) != nil,
+              event.listened_seconds.isFinite, (0...604800).contains(event.listened_seconds) else { throw NativeError.invalidRequest }
+        if (records[event.event_id]?.listened_seconds ?? -1) <= event.listened_seconds { records[event.event_id] = event; try save() }
+    }
     private func identifier(_ user: String, _ session: String, _ device: String) -> String {
-        let digest = nativeHash(user + ":" + session + ":" + device)
+        let digest = nativeHash(user.lowercased() + ":" + session.lowercased() + ":" + device.lowercased())
         var bytes = stride(from:0,to:32,by:2).map { offset -> UInt8 in
             let start = digest.index(digest.startIndex,offsetBy:offset), end = digest.index(start,offsetBy:2)
             return UInt8(digest[start..<end],radix:16)!
@@ -65,6 +71,8 @@ final class NativeListening: @unchecked Sendable {
         let total = state.listenedSeconds ?? 0
         event.listened_seconds += max(0,total - baseline); baseline = total
         event.eligible_seconds = event.listened_seconds + (state.inheritedListeningSeconds ?? 0)
+        if state.inheritedScrobbleStatus == "submitted" { event.scrobble_status = "submitted" }
+        else if state.inheritedScrobbleStatus == "uncertain", event.scrobble_status == "pending" { event.scrobble_status = "uncertain" }
         event.duration_seconds = state.duration; event.updated_at = now
         event.completed = event.completed || (state.status == "stopped" && state.duration > 0 && state.time >= state.duration-0.5)
         records[key] = event

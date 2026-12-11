@@ -2,6 +2,8 @@ import type { Track } from '../../types/music';
 import type { AudioPreferences } from '../../types/audio';
 export const PROTOCOL_VERSION = 1;
 export const COMMAND_TTL = 15000;
+export const MAX_CONNECT_BYTES = 240000;
+export const MAX_CONNECT_QUEUE = 2000;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export type Capability =
   | 'playback'
@@ -167,7 +169,7 @@ export function validAudio(v: unknown): v is ConnectState['audio'] {
 export function validState(v: unknown): v is ConnectState {
   if (
     !object(v) ||
-    new TextEncoder().encode(JSON.stringify(v)).byteLength > 128000 ||
+    new TextEncoder().encode(JSON.stringify(v)).byteLength > MAX_CONNECT_BYTES ||
     !only(v, [
       'version',
       'deviceId',
@@ -201,7 +203,7 @@ export function validState(v: unknown): v is ConnectState {
     number(v.timestamp, 0, Date.now() + 60000) &&
     (v.track === null || validTrack(v.track)) &&
     Array.isArray(v.queue) &&
-    v.queue.length <= 200 &&
+    v.queue.length <= MAX_CONNECT_QUEUE &&
     v.queue.every(validTrack) &&
     number(v.index, -1, v.queue.length - 1) &&
     Number.isInteger(v.index) &&
@@ -246,7 +248,7 @@ export function validPresence(v: unknown): v is DevicePresence {
 export function validateCommand(value: unknown, target: string, now = Date.now()): ConnectCommand {
   if (
     !object(value) ||
-    new TextEncoder().encode(JSON.stringify(value)).byteLength > 128000 ||
+    new TextEncoder().encode(JSON.stringify(value)).byteLength > MAX_CONNECT_BYTES ||
     !only(value, [
       'version',
       'id',
@@ -310,7 +312,7 @@ export function validateCommand(value: unknown, target: string, now = Date.now()
         only(p, ['tracks', 'index', 'serverId']) &&
         Array.isArray(p.tracks) &&
         p.tracks.length > 0 &&
-        p.tracks.length <= 200 &&
+        p.tracks.length <= MAX_CONNECT_QUEUE &&
         p.tracks.every(validTrack) &&
         number(p.index, 0, p.tracks.length - 1) &&
         Number.isInteger(p.index) &&

@@ -76,3 +76,14 @@ it('creates stable event IDs independent of minute boundaries and separate IDs f
     await eventUUID('a', 'session', 'device1'),
   );
 });
+
+it('normalizes UUID case when a handoff combines native and PostgreSQL event metadata', () => {
+  const id = 'abcdefab-1111-4111-8111-111111111111';
+  const stats = calculateStatistics([
+    row({ playback_session_id: id, event_id: 'case1' }),
+    row({ playback_session_id: id.toUpperCase(), event_id: 'case2', device_id: 'device2' }),
+  ]);
+  expect(stats.plays).toBe(1);
+  expect(stats.songs[0].plays.size).toBe(1);
+  expect(stats.seconds).toBe(40);
+});

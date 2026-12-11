@@ -97,7 +97,7 @@ describe('Connect security and command delivery', () => {
   it('validates bounded states and interpolates without broadcasting animation frames', () => {
     const state = stateFixture();
     expect(validState(state)).toBe(true);
-    expect(validState({ ...state, queue: Array(201).fill(state.track) })).toBe(false);
+    expect(validState({ ...state, queue: Array(2001).fill(state.track) })).toBe(false);
     expect(validState({ ...state, audio: defaultAudioPreferences() })).toBe(false);
     expect(interpolatePosition(state, state.timestamp + 2000)).toBe(32);
     expect(interpolatePosition({ ...state, status: 'paused' }, state.timestamp + 2000)).toBe(30);

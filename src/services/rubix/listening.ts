@@ -38,9 +38,10 @@ export function adoptListeningSession(
   session: string,
   seconds: number,
   scrobble: ListenRow['scrobble_status'],
+  initialTotal = seconds,
 ) {
   inherited = { session, seconds, scrobble };
-  useListening.setState({ playbackSessionId: session, total: seconds, scrobble });
+  useListening.setState({ playbackSessionId: session, total: initialTotal, scrobble });
 }
 export function startListeningRecorder() {
   let disposed = false,
@@ -122,7 +123,13 @@ export function startListeningRecorder() {
     if (!next || !user || performance.now() - nativeReadAt < 2000) return;
     nativeReadAt = performance.now();
     const result = await RubixShell.listeningEvents?.({ user });
-    if (!result || disposed || useRubixAccount.getState().session?.user.id !== user) return;
+    if (
+      !result ||
+      disposed ||
+      (useRubixAccount.getState().session?.user.id ??
+        useRubixAccount.getState().recordingUserId) !== user
+    )
+      return;
     const existing = new Map((await localListens(user)).map((x) => [x.event.event_id, x]));
     const ids: string[] = [];
     for (const raw of result.events) {
@@ -148,7 +155,10 @@ export function startListeningRecorder() {
     busy = true;
     try {
       const state = usePlayback.getState(),
-        user = useRubixAccount.getState().session?.user.id;
+        user =
+          useRubixAccount.getState().session?.user.id ??
+          useRubixAccount.getState().recordingUserId ??
+          undefined;
       const server = user ? linkedServer(user) : null;
       if (import.meta.env.VITE_PLATFORM === 'ios') {
         await sampleNative(user, server);
@@ -166,7 +176,13 @@ export function startListeningRecorder() {
         if (user && server && session && track && next) {
           const id = await eventUUID(user, session, deviceIdentity());
           const old = (await localListens(user)).find((x) => x.event.event_id === id);
-          if (disposed || user !== useRubixAccount.getState().session?.user.id) return;
+          if (
+            disposed ||
+            user !==
+              (useRubixAccount.getState().session?.user.id ??
+                useRubixAccount.getState().recordingUserId)
+          )
+            return;
           active = old?.event ?? {
             user_id: user,
             event_id: id,
@@ -258,6 +274,16 @@ export function startListeningRecorder() {
       flushing = false;
     }
   }
+  const offCompletion = usePlayback.subscribe((state, previous) => {
+    if (
+      state.lastCompletedSessionId !== previous.lastCompletedSessionId &&
+      active &&
+      active.playback_session_id === state.lastCompletedSessionId
+    ) {
+      active.completed = true;
+      void checkpoint().catch(() => {});
+    }
+  });
   const sampleTimer = setInterval(() => void sample(), 500),
     syncTimer = setInterval(() => void flush(), 10000);
   const online = () => {
@@ -271,6 +297,7 @@ export function startListeningRecorder() {
   document.addEventListener('visibilitychange', hidden);
   return () => {
     disposed = true;
+    offCompletion();
     clearInterval(sampleTimer);
     clearInterval(syncTimer);
     window.removeEventListener('online', online);

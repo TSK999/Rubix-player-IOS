@@ -79,6 +79,7 @@ class ConnectRuntime {
   private stopped = false;
   private lastState = 0;
   private lastPersist = 0;
+  private lastQueueFingerprint = '';
   private lastFingerprint = '';
   private epochs = new Map<string, Set<string>>();
   readonly device = deviceIdentity();
@@ -100,8 +101,8 @@ class ConnectRuntime {
     const state = usePlayback.getState(),
       preferences = useApp.getState().snapshot?.preferences.audio ?? defaultAudioPreferences(),
       listening = useListening.getState();
-    if (state.queue.length > 200)
-      throw Error('Connect supports queues of up to 200 tracks. The local queue is preserved.');
+    if (state.queue.length > 2000)
+      throw Error('Connect supports queues of up to 2,000 tracks. The local queue is preserved.');
     const queue = state.queue.map((e) => safeTrack(e.track));
     const result: ConnectState = {
       version: 1,
@@ -136,7 +137,9 @@ class ConnectRuntime {
       scrobbleStatus: listening.scrobble,
     };
     if (!validState(result))
-      throw Error('Link this music server in your Rubix account settings before using Connect.');
+      throw Error(
+        'Connect state exceeds its 240 KB payload limit or contains unsupported metadata. Shorten the queue to use Connect.',
+      );
     return result;
   }
   async start() {
@@ -178,13 +181,16 @@ class ConnectRuntime {
         })
         .on('broadcast', { event: 'player_ack' }, ({ payload }) => this.ack(payload))
         .on('broadcast', { event: 'player_state' }, ({ payload }) => this.receiveState(payload))
+        .on('broadcast', { event: 'player_progress' }, ({ payload }) =>
+          this.receiveProgress(payload),
+        )
         .subscribe((status) => {
           if (this.stopped) return;
           if (status === 'SUBSCRIBED') {
             useConnect.setState({ status: 'online', error: null });
             void this.channel
               ?.track(this.presence())
-              .then(() => this.publish(true))
+              .then(() => this.publish(true, true))
               .catch(() => {});
             void this.refreshDevices().catch(() => {});
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED')
@@ -243,6 +249,22 @@ class ConnectRuntime {
     }
     this.epochs.set(value.deviceId, seen);
     useConnect.setState((s) => ({ states: { ...s.states, [value.deviceId]: value } }));
+  }
+  private receiveProgress(value: unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    const delta = value as Record<string, unknown>;
+    if ('queue' in delta || 'track' in delta || typeof delta.deviceId !== 'string') return;
+    const previous = useConnect.getState().states[delta.deviceId];
+    if (
+      !previous ||
+      previous.playbackSessionId !== delta.playbackSessionId ||
+      previous.epoch !== delta.epoch
+    ) {
+      if (useConnect.getState().devices.some((d) => d.deviceId === delta.deviceId))
+        void this.send(delta.deviceId, 'state_request', {}, null).catch(() => {});
+      return;
+    }
+    this.receiveState({ ...previous, ...delta });
   }
   private ack(value: unknown) {
     if (!value || typeof value !== 'object') return;
@@ -321,7 +343,7 @@ class ConnectRuntime {
         if (command.expiresAt < Date.now()) throw Error('Command expired before execution.');
         const authorized = await this.authorized(command.sourceDeviceId);
         if (!authorized) throw Error('Device has been revoked.');
-        if (command.type === 'state_request') await this.publish(true);
+        if (command.type === 'state_request') await this.publish(true, true);
         else if (command.type === 'handoff_prepare') {
           const state = command.payload.state as ConnectState;
           if (state.deviceId !== command.sourceDeviceId) throw Error('Handoff source mismatch.');
@@ -390,12 +412,15 @@ class ConnectRuntime {
       .in('device_id', [source, this.device]);
     return !error && data?.length === 2 && data.every((d) => !d.revoked_at);
   }
-  async publish(force = false) {
+  async publish(force = false, full = false) {
     if (this.stopped || !this.channel || !linkedServer(this.user)) return;
     let state: ConnectState;
     try {
       state = this.snapshot();
-    } catch {
+    } catch (error) {
+      useConnect.setState({
+        error: error instanceof Error ? error.message : 'Connect could not publish this queue.',
+      });
       return;
     }
     const fingerprint = JSON.stringify({
@@ -410,7 +435,21 @@ class ConnectRuntime {
     if (!force && ((!changed && now - this.lastState < 5000) || now - this.lastState < 500)) return;
     this.lastState = now;
     this.lastFingerprint = fingerprint;
-    await this.channel.send({ type: 'broadcast', event: 'player_state', payload: state });
+    const queueFingerprint = JSON.stringify({
+      queue: state.queue,
+      index: state.index,
+      track: state.track,
+      serverId: state.serverId,
+      session: state.playbackSessionId,
+      epoch: state.epoch,
+    });
+    if (full || queueFingerprint !== this.lastQueueFingerprint) {
+      this.lastQueueFingerprint = queueFingerprint;
+      await this.channel.send({ type: 'broadcast', event: 'player_state', payload: state });
+    } else {
+      const { queue: _queue, track: _track, ...progress } = state;
+      await this.channel.send({ type: 'broadcast', event: 'player_progress', payload: progress });
+    }
   }
   async refreshDevices() {
     const { data, error } = await rubixClient()
