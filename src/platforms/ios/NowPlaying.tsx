@@ -5,7 +5,8 @@ import { usePlayback, currentTrack } from '../../stores/playback';
 import { Artwork, IconButton, formatTime } from '../../components/ui';
 import { Transport, SeekControl } from '../../components/TransportControls';
 import { NativeAudioControls } from './AudioControls';
-import { useIOSPlayback, player } from './player';
+import { useIOSPlayback } from './player';
+import { player } from '../../services/rubix/transport';
 export function NativeDialog({
   label,
   className = '',

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Heart, ListEnd, ListPlus, Play, Shuffle } from 'lucide-react';
 import { library, queryClient } from '../../services/navidrome/api';
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import { usePlayback } from '../../stores/playback';
 import { messageOf, useApp } from '../../stores/app';
 import { useDialogs } from '../../stores/dialogs';

@@ -1,13 +1,16 @@
 {
-  "checkedAt": "2026-12-11T19:47:09.161Z",
+  "checkedAt": "2026-12-11T19:52:59.288Z",
   "deploymentPerformed": false,
   "authSettings": {
-    "status": 401
+    "status": 200,
+    "emailEnabled": true,
+    "googleEnabled": true
   },
   "accountsMe": {
     "status": 401
   },
   "playerSchema": {
-    "status": 401
+    "status": 404,
+    "code": "PGRST205"
   }
 }

@@ -86,7 +86,7 @@ begin
     or new.started_at <> old.started_at then raise exception 'Listen event identity is immutable'; end if;
   new.listened_seconds := greatest(old.listened_seconds,new.listened_seconds);
   new.completed := old.completed or new.completed;
-  if old.scrobble_status in ('submitted','uncertain') then new.scrobble_status := old.scrobble_status; end if;
+  if old.scrobble_status = 'submitted' or (old.scrobble_status = 'uncertain' and new.scrobble_status not in ('submitted','uncertain')) then new.scrobble_status := old.scrobble_status; end if;
   new.updated_at := now(); return new;
 end;
 $$;

@@ -49,7 +49,13 @@ export interface IOSSessionResult {
   playback: IOSPlaybackState;
 }
 export type IOSPlaybackCommand =
-  | { command: 'loadQueue'; tracks: Track[]; index: number; quality: Preferences['streamQuality']; autoplay?: boolean }
+  | {
+      command: 'loadQueue';
+      tracks: Track[];
+      index: number;
+      quality: Preferences['streamQuality'];
+      autoplay?: boolean;
+    }
   | { command: 'session'; id: string; inherited?: number; scrobble?: string }
   | { command: 'enqueue'; tracks: Track[]; next: boolean }
   | { command: 'play' | 'pause' | 'stop' | 'next' | 'previous' }
@@ -79,14 +85,32 @@ export interface IOSBootstrap {
 }
 export interface RubixShellBridge {
   configureListening?(value: { user?: string; server?: string; device?: string }): Promise<void>;
-  listeningEvents?(value: { user: string }): Promise<{ events: (import('../../services/rubix/database.types').ListenRow & { eligible_seconds?: number })[] }>;
+  listeningEvents?(value: { user: string }): Promise<{
+    events: (import('../../services/rubix/database.types').ListenRow & {
+      eligible_seconds?: number;
+    })[];
+  }>;
   acknowledgeListening?(value: { user: string; ids: string[] }): Promise<void>;
-  offlineTracks?(): Promise<{ items: { track: Track; quality: Preferences['streamQuality']; bytes: number; savedAt: number }[] }>;
+  offlineTracks?(): Promise<{
+    items: {
+      track: Track;
+      quality: Preferences['streamQuality'];
+      bytes: number;
+      savedAt: number;
+    }[];
+  }>;
   downloadTrack?(value: { track: Track; quality: Preferences['streamQuality'] }): Promise<void>;
   cancelDownload?(value: { id: string }): Promise<void>;
   removeDownload?(value: { id: string; quality: string }): Promise<void>;
-  addListener(event: 'downloadProgress', callback: (state: { id: string; bytes: number; total: number }) => void): Promise<PluginListenerHandle>;
-  accountStorage?(value: { operation: 'get' | 'set' | 'remove'; key: string; value?: string }): Promise<{ value?: string | null }>;
+  addListener(
+    event: 'downloadProgress',
+    callback: (state: { id: string; bytes: number; total: number }) => void,
+  ): Promise<PluginListenerHandle>;
+  accountStorage?(value: {
+    operation: 'get' | 'set' | 'remove';
+    key: string;
+    value?: string;
+  }): Promise<{ value?: string | null }>;
   bootstrap(): Promise<IOSBootstrap>;
   savePreferences(value: { preferences: Preferences; appearance: LaunchTheme }): Promise<void>;
   saveEndpoint(value: { endpoint: string }): Promise<void>;

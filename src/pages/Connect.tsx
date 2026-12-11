@@ -47,7 +47,7 @@ export function Connect() {
           <div className="connect-heading">
             <Server size={20} />
             <ConnectedControls />
-      <h1>Connect Server</h1>
+            <h1>Connect Server</h1>
           </div>
           <p className="secondary-text mb-7">Enter your Navidrome server details.</p>
           <form onSubmit={(event) => void submit(event)} autoComplete="off">

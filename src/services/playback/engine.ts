@@ -21,6 +21,9 @@ class PlaybackEngine {
   private submittedKey: string | null = null;
   private listened = 0;
   private lastTick = 0;
+  private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  private recoveryAttempts = 0;
+  private desiredPlayback = false;
 
   constructor() {
     this.active = new Audio();
@@ -32,6 +35,7 @@ class PlaybackEngine {
       audio.crossOrigin = 'anonymous';
       audio.addEventListener('playing', () => {
         if (audio !== this.active) return;
+        this.desiredPlayback = true;
         usePlayback.setState({ status: 'playing', error: null, time: audio.currentTime });
         this.lastTick = performance.now();
         this.updateMediaSession();
@@ -44,7 +48,10 @@ class PlaybackEngine {
         audioGraph.pause();
       });
       audio.addEventListener('waiting', () => {
-        if (audio === this.active && !audio.paused) { this.lastTick = performance.now(); usePlayback.setState({ status: 'loading' }); }
+        if (audio === this.active && !audio.paused) {
+          this.lastTick = performance.now();
+          usePlayback.setState({ status: 'loading' });
+        }
       });
       audio.addEventListener('durationchange', () => {
         if (audio === this.active && Number.isFinite(audio.duration))
@@ -66,6 +73,12 @@ class PlaybackEngine {
       });
       audio.addEventListener('error', () => {
         if (audio !== this.active || !currentTrack(usePlayback.getState())) return;
+        if (
+          audio.error?.code === MediaError.MEDIA_ERR_NETWORK &&
+          this.desiredPlayback &&
+          this.recoverStream()
+        )
+          return;
         const message =
           audio.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
             ? 'This audio format could not be decoded. Try MP3 streaming in Settings.'
@@ -76,8 +89,42 @@ class PlaybackEngine {
       });
     }
     this.setupMediaSession();
+    if (typeof window !== 'undefined')
+      window.addEventListener('online', () => {
+        if (this.desiredPlayback && usePlayback.getState().status === 'error') this.recoverStream();
+      });
   }
 
+  private recoverStream() {
+    if (this.recoveryAttempts >= 3 || !currentTrack(usePlayback.getState())) return false;
+    clearTimeout(this.recoveryTimer);
+    const generation = this.generation,
+      position = usePlayback.getState().time;
+    const delay = Math.min(8000, 1000 * 2 ** this.recoveryAttempts++);
+    usePlayback.setState({ status: 'loading', error: 'Music stream interrupted. Reconnecting…' });
+    this.recoveryTimer = setTimeout(() => {
+      if (generation !== this.generation || !this.desiredPlayback) return;
+      const audio = this.active;
+      audio.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (generation !== this.generation || !this.desiredPlayback) return;
+          this.seek(position);
+          void this.startAudio().catch(() => {
+            if (generation === this.generation && !this.recoverStream())
+              usePlayback.setState({
+                status: 'error',
+                error:
+                  'Music server unreachable. Check Wi-Fi and Tailscale, then press Play to retry.',
+              });
+          });
+        },
+        { once: true },
+      );
+      audio.load();
+    }, delay);
+    return true;
+  }
   private streamUrl(track: Track) {
     const snapshot = useApp.getState().snapshot;
     if (!snapshot?.connected) throw new Error('Connect to a Navidrome server first.');
@@ -143,12 +190,17 @@ class PlaybackEngine {
 
   loadRemoteQueue(tracks: Track[], start = 0, autoplay = false) {
     if (!tracks.length || start < 0 || start >= tracks.length) throw Error('Invalid queue.');
-    const queue = entries(tracks); this.originalKeys = queue.map(e => e.key);
-    usePlayback.setState({ queue, index: start }); this.playIndex(start, autoplay);
+    const queue = entries(tracks);
+    this.originalKeys = queue.map((e) => e.key);
+    usePlayback.setState({ queue, index: start });
+    this.playIndex(start, autoplay);
   }
   playIndex(index: number, autoplay = true) {
     const entry = usePlayback.getState().queue[index];
     if (!entry) return;
+    clearTimeout(this.recoveryTimer);
+    this.recoveryAttempts = 0;
+    this.desiredPlayback = autoplay;
     const generation = ++this.generation;
     const old = this.active;
     const prepared =
@@ -216,6 +268,7 @@ class PlaybackEngine {
       return;
     }
     if (this.active.paused) {
+      this.desiredPlayback = true;
       void this.startAudio().catch(() => {
         this.active.pause();
         audioGraph.pause();
@@ -225,12 +278,20 @@ class PlaybackEngine {
         });
         this.updateMediaSession();
       });
-    } else this.active.pause();
+    } else {
+      this.desiredPlayback = false;
+      clearTimeout(this.recoveryTimer);
+      this.active.pause();
+    }
   }
   pause() {
+    this.desiredPlayback = false;
+    clearTimeout(this.recoveryTimer);
     this.active.pause();
   }
   stop() {
+    this.desiredPlayback = false;
+    clearTimeout(this.recoveryTimer);
     this.active.pause();
     this.seek(0);
     audioGraph.pause();
@@ -330,6 +391,8 @@ class PlaybackEngine {
     this.prepareNext();
   }
   clear() {
+    this.desiredPlayback = false;
+    clearTimeout(this.recoveryTimer);
     ++this.generation;
     this.preloadedKey = null;
     for (const audio of [this.active, this.standby]) {
@@ -438,7 +501,8 @@ class PlaybackEngine {
     } catch {
       /* Playback does not depend on the history cache. */
     }
-    if (!useRubixAccount.getState().session) void library.scrobble(entry.track, false).catch(() => {});
+    if (!useRubixAccount.getState().session)
+      void library.scrobble(entry.track, false).catch(() => {});
   }
   private maybeScrobble() {
     const state = usePlayback.getState();
@@ -451,7 +515,8 @@ class PlaybackEngine {
     )
       return;
     this.submittedKey = entry.key;
-    if (!useRubixAccount.getState().session) void library.scrobble(entry.track, true).catch(() => {});
+    if (!useRubixAccount.getState().session)
+      void library.scrobble(entry.track, true).catch(() => {});
   }
   private setupMediaSession() {
     if (!('mediaSession' in navigator)) return;

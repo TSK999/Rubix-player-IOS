@@ -9,7 +9,8 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { usePlayback, currentTrack } from '../stores/playback';
+import { currentTrack } from '../stores/playback';
+import { usePlaybackView as usePlayback } from '../services/rubix/playbackView';
 import { player } from '../services/rubix/transport';
 import { formatTime, IconButton } from './ui';
 export function Transport({ large = false }: { large?: boolean }) {

@@ -1,5 +1,6 @@
 import { Play, Pause, LoaderCircle } from 'lucide-react';
-import { usePlayback, currentTrack } from '../stores/playback';
+import { currentTrack } from '../stores/playback';
+import { usePlaybackView as usePlayback } from '../services/rubix/playbackView';
 import { useApp } from '../stores/app';
 import { player } from '../services/rubix/transport';
 import { Artwork, IconButton } from '../components/ui';

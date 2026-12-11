@@ -15,11 +15,16 @@ final class ProgressiveAudioDriver: @unchecked Sendable {
     private var wantsPlay = false
     var duration: Double { let v = item?.duration.seconds ?? 0; return v.isFinite ? max(0,v) : 0 }
     var position: Double { let v = player?.currentTime().seconds ?? 0; return v.isFinite ? max(0,v) : 0 }
-    var error: Error? { item?.error.map { error in
-        let e = error as NSError
-        if e.domain == NSURLErrorDomain { return StreamNetworkError(code: e.code) as Error }
-        return NativeError.unsupportedAudio as Error
-    } }
+    var error: Error? {
+        guard let error = item?.error else { return nil }
+        if let status = item?.errorLog()?.events.last?.errorStatusCode, [401,403].contains(status) { return NativeError.expired }
+        var underlying = error as NSError
+        for _ in 0..<4 {
+            if underlying.domain == NSURLErrorDomain { return StreamNetworkError(code:underlying.code) }
+            guard let next = underlying.userInfo[NSUnderlyingErrorKey] as? NSError else { break }; underlying = next
+        }
+        return NativeError.unsupportedAudio
+    }
     var status: String {
         if item?.status == .failed { return "error" }
         guard wantsPlay else { return "paused" }
@@ -42,7 +47,8 @@ final class ProgressiveAudioDriver: @unchecked Sendable {
         let parameters = AVMutableAudioMixInputParameters(track: track)
         parameters.audioTapProcessor = try effects.makeTap()
         let mix = AVMutableAudioMix(); mix.inputParameters = [parameters]
-        await MainActor.run { next.audioMix = mix }
+        let payload = AudioMixTransfer(item:next,mix:mix)
+        await MainActor.run { payload.item.audioMix = payload.mix }
         try setAudio(audio)
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
             object: next, queue: nil) { [weak self] _ in self?.completion?() }
@@ -74,6 +80,7 @@ final class ProgressiveAudioDriver: @unchecked Sendable {
     }
     deinit { close() }
 }
+private struct AudioMixTransfer: @unchecked Sendable { let item: AVPlayerItem; let mix: AVAudioMix }
 struct StreamNetworkError: LocalizedError {
     let code: Int
     var errorDescription: String? {
@@ -147,11 +154,21 @@ private final class StreamingEqualizer: @unchecked Sendable {
                 guard result == noErr else { output.pointee = 0; return }
                 Unmanaged<StreamingEqualizer>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue().process(list, frames: Int(output.pointee))
             })
+        #if compiler(>=6.2)
+        // Apple SDK 26 imports this CF Create out-parameter as an ARC-managed object.
+        var result: MTAudioProcessingTap?
+        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &result)
+        guard status == noErr, let result = result else {
+            Unmanaged.passUnretained(self).release(); throw NativeError.audioUnavailable
+        }
+        return result
+        #else
         var result: Unmanaged<MTAudioProcessingTap>?
         let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &result)
         guard status == noErr, let result = result else {
             Unmanaged.passUnretained(self).release(); throw NativeError.audioUnavailable
         }
         return result.takeRetainedValue()
+        #endif
     }
 }

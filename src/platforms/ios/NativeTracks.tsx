@@ -3,7 +3,7 @@ import { MoreHorizontal, Play, ListEnd, SkipForward, Heart, Trash2, ListPlus } f
 import type { Track } from '../../types/music';
 import { usePlayback, currentTrack } from '../../stores/playback';
 import { useDialogs } from '../../stores/dialogs';
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import { library, queryClient } from '../../services/navidrome/api';
 import { Artwork, IconButton, formatTime } from '../../components/ui';
 import { ContextMenu } from '../../components/ContextMenu';
