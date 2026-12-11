@@ -55,6 +55,7 @@ export function startPreferenceSync() {
     applying = false,
     busy = false,
     dirty = false,
+    preserveLocalOnPull = false,
     stopped = false,
     last = '';
   async function pull() {
@@ -69,13 +70,14 @@ export function startPreferenceSync() {
         .maybeSingle();
       if (error || stamp !== user || stopped) return;
       if (data && data.revision > revision) {
-        if (dirty) {
+        if (dirty || preserveLocalOnPull) {
           useApp
             .getState()
             .notify(
               'Audio preferences changed on another device. Local settings are retained; change them again to sync.',
             );
           dirty = false;
+          preserveLocalOnPull = false;
           revision = data.revision;
           return;
         }
@@ -118,6 +120,7 @@ export function startPreferenceSync() {
       if (error) {
         if (error.code === '40001') {
           dirty = false;
+          preserveLocalOnPull = true;
           useApp
             .getState()
             .notify(
@@ -128,7 +131,8 @@ export function startPreferenceSync() {
         return;
       }
       revision = data;
-      dirty = false;
+      // An edit made while the RPC was in flight still needs its own CAS write.
+      dirty = JSON.stringify(portablePreferences()) !== JSON.stringify(value);
     } finally {
       busy = false;
     }
@@ -139,6 +143,7 @@ export function startPreferenceSync() {
       user = next;
       revision = 0;
       dirty = false;
+      preserveLocalOnPull = false;
       last = JSON.stringify(portablePreferences());
       void pull();
     }
