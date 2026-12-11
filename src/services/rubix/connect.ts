@@ -353,7 +353,10 @@ class ConnectRuntime {
           if (prepared && prepared.source === command.sourceDeviceId) {
             if (prepared.committed) await pauseLocal();
             this.prepares.delete(command.payload.transferId as string);
-          }
+          } else
+            throw Error(
+              'Transfer receipt is unavailable. Check the target before resuming the source.',
+            );
         } else await applyLocalCommand(command);
         await this.publish(true);
         return {
@@ -542,6 +545,7 @@ export function startRubixConnect() {
                 });
                 return;
               }
+              if (disposed || stamp !== version) return;
               const held = new Promise<void>((resolve) => {
                 release = resolve;
               });

@@ -5,6 +5,7 @@ on:
   # clients that cannot dispatch Actions. Normal main commits stay manual.
   push:
     branches: ['build/ios-unsigned', 'codex/v0.5.0-connected']
+    paths-ignore: ['docs/**', 'CHANGELOG.md', 'LOVABLE_DEPLOYMENT.md']
   workflow_dispatch:
     inputs:
       ref:

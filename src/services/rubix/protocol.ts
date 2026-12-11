@@ -167,7 +167,7 @@ export function validAudio(v: unknown): v is ConnectState['audio'] {
 export function validState(v: unknown): v is ConnectState {
   if (
     !object(v) ||
-    JSON.stringify(v).length > 128000 ||
+    new TextEncoder().encode(JSON.stringify(v)).byteLength > 128000 ||
     !only(v, [
       'version',
       'deviceId',
@@ -246,7 +246,7 @@ export function validPresence(v: unknown): v is DevicePresence {
 export function validateCommand(value: unknown, target: string, now = Date.now()): ConnectCommand {
   if (
     !object(value) ||
-    JSON.stringify(value).length > 128000 ||
+    new TextEncoder().encode(JSON.stringify(value)).byteLength > 128000 ||
     !only(value, [
       'version',
       'id',

@@ -231,7 +231,7 @@ export default function App() {
         {!fullscreen && <Titlebar />}
         {booting ? (
           <Loading label="Opening Rubix Player…" />
-        ) : !connected && !libraryStatus.data?.cachedAvailable ? (
+        ) : !connected && !libraryStatus.data?.cachedAvailable && route.page !== 'statistics' ? (
           <Connect />
         ) : (
           <>

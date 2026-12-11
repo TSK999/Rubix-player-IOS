@@ -406,7 +406,7 @@ export default function MobileApp() {
     <div className="mobile-app" ref={shell}>
       {booting ? (
         <Loading label="Opening Rubix Player…" />
-      ) : !connected ? (
+      ) : !connected && route.page !== 'statistics' ? (
         <>
           <Login />
           {startupError && <ErrorState error={new Error(startupError)} />}

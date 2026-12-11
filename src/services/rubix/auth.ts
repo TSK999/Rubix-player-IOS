@@ -34,13 +34,15 @@ export function startAccountSession() {
   let disposed = false;
   const accept = (session: Session | null, recovery = false) => {
     if (disposed) return;
-    if (session?.user.id !== useRubixAccount.getState().session?.user.id) generation++;
+    const previous = useRubixAccount.getState();
+    const changed = session?.user.id !== previous.session?.user.id;
+    if (changed) generation++;
     useRubixAccount.setState({
       session,
       status: session ? 'signed-in' : 'signed-out',
       error: null,
-      ...(session ? {} : { profile: null }),
-      recovery,
+      profile: changed || !session ? null : previous.profile,
+      recovery: !!session && (recovery || (!changed && previous.recovery)),
     });
     // Never await Supabase calls from inside onAuthStateChange's internal auth lock.
     if (session)

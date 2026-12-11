@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — Connected
+
+- Stream normal iOS playback with AVFoundation, authenticated native cookies, adaptive forward buffering, native PCM equalizer processing and preserved lock-screen/queue controls. Full downloads are now explicit, with progress, cancellation and removal.
+- Reuse existing Rubix accounts and profiles. Persist native sessions in Credential Manager/Keychain; use one Supabase SDK refresh lifecycle.
+- Add private account-specific Connect discovery, acknowledged remote controls, authoritative state, bounded commands, deduplication and confirmed playback handoff.
+- Add stable server identities, persistent listening events/outboxes, native background checkpoints, real listening statistics and revision-checked portable audio/preset synchronization.
+- Correct repeat-playback session identity and interrupted-stream recovery; preserve existing local music, favorites/playlists, user settings, themes, startup service and Tailscale scripts.
+- Prepare additive backend migrations, corrected local/global Accounts signout, security verification, generated Player types, deployment instructions and rollback. Backend deployment and physical-device acceptance remain pending; see docs/V0.5.0_KNOWN_ISSUES.md.
+
 ## Desktop startup animation
 
 - Add the reference-style native CSS entrance with the existing desktop icon,

@@ -149,7 +149,7 @@ export default function IOSApp() {
               <main className="mobile-content" ref={scroll}>
                 {route.page === 'settings' ? (
                   <IOSSettings />
-                ) : available ? (
+                ) : available || route.page === 'statistics' ? (
                   <LibraryContent />
                 ) : (
                   <>

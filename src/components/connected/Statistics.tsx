@@ -59,10 +59,10 @@ export function Statistics() {
   const stats = useMemo(
     () =>
       calculateStatistics(
-        events,
+        events.filter((event) => event.user_id === user),
         period === 'all' ? 0 : Date.now() - (period === 'week' ? 7 : 30) * 86400000,
       ),
-    [events, period],
+    [events, period, user],
   );
   if (!user)
     return (
