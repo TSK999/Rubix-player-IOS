@@ -68,6 +68,8 @@ public struct NativeQueueEntry: Codable, Sendable, Equatable {
 public struct NativePlaybackState: Codable, Sendable {
     public var playbackSessionId: String?
     public var listenedSeconds: Double?
+    public var inheritedListeningSeconds: Double?
+    public var inheritedScrobbleStatus: String?
     public var sequence: Int64 = 0
     public var queue: [NativeQueueEntry] = []
     public var index = -1

@@ -22,6 +22,9 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     public let identifier = "RubixShellPlugin"
     public let jsName = "RubixShell"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "configureListening", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listeningEvents", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "acknowledgeListening", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "offlineTracks", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "downloadTrack", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
@@ -75,6 +78,22 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
 
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    @objc func configureListening(_ call: CAPPluginCall) {
+        run(call) { services in
+            try await services.player.configureListening(user:call.getString("user"),server:call.getString("server"),device:call.getString("device")); return [:]
+        }
+    }
+    @objc func listeningEvents(_ call: CAPPluginCall) {
+        guard let user = call.getString("user") else { call.reject("Sign in to Rubix."); return }
+        run(call) { services in
+            let events = try await services.player.listeningEvents(user:user)
+            return ["events":try events.map{try bridgeObject($0)}]
+        }
+    }
+    @objc func acknowledgeListening(_ call: CAPPluginCall) {
+        guard let user = call.getString("user"), let ids = call.getArray("ids",String.self), ids.count <= 1000 else { call.reject("Invalid listening checkpoint."); return }
+        run(call) { services in try await services.player.acknowledgeListening(user:user,ids:ids); return [:] }
+    }
     @objc func offlineTracks(_ call: CAPPluginCall) {
         run(call) { services in
             let account = try await services.proxy.account()
@@ -216,7 +235,7 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
                 let encoded = try JSONSerialization.data(withJSONObject: list); guard encoded.count <= 2 * 1024 * 1024 else { throw NativeError.invalidRequest }
                 let tracks = try JSONDecoder().decode([NativeTrack].self, from: encoded)
                 if command == "loadQueue" { try await player.loadQueue(tracks, index: call.getInt("index") ?? 0, quality: call.getString("quality") ?? "original", autoplay: call.getBool("autoplay") ?? true) } else { try await player.enqueue(tracks, next: call.getBool("next") ?? false) }
-            case "session": try await services.player.adoptPlaybackSession(call.getString("id") ?? "")
+            case "session": try await services.player.adoptPlaybackSession(call.getString("id") ?? "", inherited: call.getDouble("inherited") ?? 0, scrobble: call.getString("scrobble") ?? "pending")
             case "play": try await player.play()
             case "pause": await player.pause()
             case "stop": await player.stop()

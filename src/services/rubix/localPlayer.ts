@@ -33,7 +33,7 @@ export async function applyTransferredState(state: ConnectState) {
   await player.loadRemoteQueue(state.queue,state.index,false);
   if (import.meta.env.VITE_PLATFORM==='ios') {
     const { nativePlaybackCommand }=await import('../../platforms/ios/player');
-    await nativePlaybackCommand({command:'session',id:state.playbackSessionId});
+    await nativePlaybackCommand({command:'session',id:state.playbackSessionId,inherited:state.listenedSeconds,scrobble:state.scrobbleStatus});
   } else usePlayback.setState({playbackSessionId:state.playbackSessionId});
   adoptListeningSession(state.playbackSessionId,state.listenedSeconds,state.scrobbleStatus);
   await useApp.getState().updateAudio(state.audio);

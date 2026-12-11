@@ -4,6 +4,7 @@ public actor NativePlayer {
     private let proxy: any NativeAudioSource
     private let cache: NativeCache
     private let persistence: URL
+    private let listening: NativeListening
     private let makeDriver: @Sendable () -> NativeAudioDriver
     private var driver: NativeAudioDriver?
     private var audio = NativeAudioSettings()
@@ -27,8 +28,14 @@ public actor NativePlayer {
     private var configuredQuality = "original"
     private var preferenceRevision: UInt64 = 0
     public init(proxy: any NativeAudioSource, cache: NativeCache, persistence: URL, makeDriver: @escaping @Sendable () -> NativeAudioDriver = { NativeAudioDriver() }) {
-        self.proxy = proxy; self.cache = cache; self.persistence = persistence; self.makeDriver = makeDriver
+        self.proxy = proxy; self.cache = cache; self.persistence = persistence; self.listening = NativeListening(root: persistence.deletingLastPathComponent().appendingPathComponent("listening")); self.makeDriver = makeDriver
     }
+    public func configureListening(user: String?, server: String?, device: String?) throws {
+        try listening.checkpoint(state,force:true)
+        try listening.configure(user:user,server:server,device:device,state:state)
+    }
+    public func listeningEvents(user: String) throws -> [PlayerListenEvent] { try listening.checkpoint(state); return try listening.events(user:user) }
+    public func acknowledgeListening(user: String, ids: [String]) throws { try listening.acknowledge(user:user,ids:ids) }
     public func setSystemListener(_ value: (@Sendable (NativePlaybackState) -> Void)?) { systemListener = value; publish() }
     public func equalizerResponse() -> NativeEQResponse? { driver?.response() }
     public func interruptionBegan() { let wasPlaying = state.status == "playing"; pause(); interrupted = true; resumeAfterInterruption = wasPlaying }
@@ -60,9 +67,10 @@ public actor NativePlayer {
         }; publish()
     }
     public func snapshot() -> NativePlaybackState { updateTime(); sequence += 1; state.sequence = sequence; return state }
-    public func adoptPlaybackSession(_ id: String) throws {
+    public func adoptPlaybackSession(_ id: String, inherited: Double = 0, scrobble: String = "pending") throws {
         guard UUID(uuidString: id) != nil else { throw NativeError.invalidRequest }
-        state.playbackSessionId = id; publish(); persist()
+        guard inherited.isFinite, inherited >= 0, inherited <= 604800, ["pending","submitted","uncertain","ineligible"].contains(scrobble) else { throw NativeError.invalidRequest }
+        state.playbackSessionId = id; state.inheritedListeningSeconds = inherited; state.inheritedScrobbleStatus = scrobble; publish(); persist()
     }
     public func setVisible(_ value: Bool) { visible = value; if value { startTicks(); publish() } }
     public func recoverOutputConfiguration() throws {
@@ -74,6 +82,7 @@ public actor NativePlayer {
     public func invalidateAudioOutput() { pause(); driver?.close(); driver = nil; state.delivered = nil; publish(); persist() }
     public func reset() async { activation = UUID(); resetState(); await cache.pin(nil) }
     private func resetState() {
+        try? listening.checkpoint(state,force:true)
         resumeAfterInterruption = false
         prefetchTask?.cancel(); prefetchTask = nil; prefetchKey = nil
         token = UUID(); sourceTask?.cancel(); sourceTask = nil; tickTask?.cancel(); tickTask = nil; driver?.close(); driver?.deactivateSession()
@@ -87,8 +96,9 @@ public actor NativePlayer {
     }
     public func select(_ index: Int, autoplay: Bool = true) async throws {
         guard state.queue.indices.contains(index), account != nil else { throw NativeError.invalidRequest }
+        try listening.checkpoint(state,force:true)
         token = UUID(); let stamp = token; sourceTask?.cancel(); driver?.close()
-        state.playbackSessionId = UUID().uuidString; state.listenedSeconds = 0; lastListenTick = Date()
+        state.playbackSessionId = UUID().uuidString; state.listenedSeconds = 0; state.inheritedListeningSeconds = nil; state.inheritedScrobbleStatus = nil; lastListenTick = Date()
         state.index = index; state.time = 0; state.duration = state.current?.track.duration ?? 0; state.error = nil; state.delivered = nil
         state.downloadBytes = 0; state.downloadTotal = nil; state.fromCache = false; resumeAfterInterruption = false; state.status = autoplay && !interrupted ? "loading" : "paused"; publish(); persist()
         await cache.pin(nil); if autoplay && !interrupted && stamp == token { startSource() }
@@ -244,8 +254,10 @@ public actor NativePlayer {
         if state.status == "playing", driver?.streamStatus == nil || driver?.streamStatus == "playing" {
             state.listenedSeconds = (state.listenedSeconds ?? 0) + elapsed
         }
+        try? listening.checkpoint(state)
         updateTime(); publish(full: false); if Date().timeIntervalSince(lastSave) >= 10 { persist() } }
     private func persist() {
+        do { try listening.checkpoint(state,force:true) } catch { state.error = "Listening history could not be saved. Check device storage." }
         guard let account = account else { return }
         do { let data = try JSONEncoder().encode(state); guard data.count <= 2 * 1024 * 1024 else { throw NativeError.storage }; try writeProtected(data, to: persistence.appendingPathComponent(account + ".json")); lastSave = Date() }
         catch { state.error = "The playback session could not be saved. Check available storage."; publish() }

@@ -1,5 +1,5 @@
 import type { ListenRow } from './database.types';
-export interface StoredListen { key: string; event: ListenRow; pending: boolean; nativeBaseline?: number }
+export interface StoredListen { key: string; event: ListenRow; pending: boolean; nativeBaseline?: number; scrobbleTotal?: number }
 let open: Promise<IDBDatabase> | undefined;
 function database() {
   return open ??= new Promise<IDBDatabase>((resolve,reject) => {
@@ -17,14 +17,14 @@ export async function localListens(user: string): Promise<StoredListen[]> {
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
   });
 }
-export async function storeListen(event: ListenRow, pending = true, nativeBaseline?: number) {
+export async function storeListen(event: ListenRow, pending = true, nativeBaseline?: number, scrobbleTotal?: number) {
   const db = await database(), key = `${event.user_id}:${event.event_id}`;
   return new Promise<void>((resolve,reject) => {
     const tx = db.transaction('events','readwrite'), store = tx.objectStore('events');
     const existing = store.get(key);
     existing.onsuccess = () => {
       const previous = existing.result as StoredListen | undefined;
-      const save = () => store.put({ key, event: { ...event, listened_seconds: Math.max(event.listened_seconds,previous?.event.listened_seconds ?? 0) },pending,nativeBaseline });
+      const save = () => store.put({ key, event: { ...event, listened_seconds: Math.max(event.listened_seconds,previous?.event.listened_seconds ?? 0), scrobble_status: previous?.event.scrobble_status === 'submitted' || previous?.event.scrobble_status === 'uncertain' ? previous.event.scrobble_status : event.scrobble_status },pending,nativeBaseline,scrobbleTotal });
       if (previous) { save(); return; }
       const all = store.index('user').getAll(event.user_id);
       all.onsuccess = () => {

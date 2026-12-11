@@ -50,7 +50,7 @@ export interface IOSSessionResult {
 }
 export type IOSPlaybackCommand =
   | { command: 'loadQueue'; tracks: Track[]; index: number; quality: Preferences['streamQuality']; autoplay?: boolean }
-  | { command: 'session'; id: string }
+  | { command: 'session'; id: string; inherited?: number; scrobble?: string }
   | { command: 'enqueue'; tracks: Track[]; next: boolean }
   | { command: 'play' | 'pause' | 'stop' | 'next' | 'previous' }
   | { command: 'seek'; time: number }
@@ -78,6 +78,9 @@ export interface IOSBootstrap {
   recoveredPreferences: boolean;
 }
 export interface RubixShellBridge {
+  configureListening?(value: { user?: string; server?: string; device?: string }): Promise<void>;
+  listeningEvents?(value: { user: string }): Promise<{ events: (import('../../services/rubix/database.types').ListenRow & { eligible_seconds?: number })[] }>;
+  acknowledgeListening?(value: { user: string; ids: string[] }): Promise<void>;
   offlineTracks?(): Promise<{ items: { track: Track; quality: Preferences['streamQuality']; bytes: number; savedAt: number }[] }>;
   downloadTrack?(value: { track: Track; quality: Preferences['streamQuality'] }): Promise<void>;
   cancelDownload?(value: { id: string }): Promise<void>;
