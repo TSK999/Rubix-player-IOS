@@ -63,7 +63,7 @@ export function NativeDownloadStatus() {
   if (s?.status !== 'loading') return null;
   return (
     <div className="ios-download-status" role="status">
-      Downloading track before playback
+      Buffering stream
       {s.downloadTotal
         ? ` · ${Math.min(100, Math.round((100 * s.downloadBytes) / s.downloadTotal))}%`
         : s.downloadBytes
@@ -142,7 +142,7 @@ export function NativeNowPlaying() {
           <p className="audio-note">
             {s?.fromCache
               ? 'Playing a cached file.'
-              : 'Tracks download completely before playback.'}{' '}
+              : 'Streaming progressively from your music server.'}{' '}
             Output uses iOS audio processing. Playback continues in the background.
           </p>
         </section>

@@ -19,7 +19,7 @@ import { usePlayback, currentTrack } from '../stores/playback';
 import { useApp } from '../stores/app';
 import { useDialogs } from '../stores/dialogs';
 import { library, queryClient } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, Empty, formatTime, IconButton } from './ui';
 import { ContextMenu, type MenuAction } from './ContextMenu';
 import { MobileTracks } from '../mobile/MobileTracks';

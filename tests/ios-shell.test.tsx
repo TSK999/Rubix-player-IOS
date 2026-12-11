@@ -128,6 +128,6 @@ it('uses the existing Home album action to send a native queue and displays real
       quality: 'original',
     }),
   );
-  expect(await screen.findByText(/Downloading track before playback.*50%/)).toBeTruthy();
+  expect(await screen.findByText(/Buffering stream.*50%/)).toBeTruthy();
   expect((await import('../src/stores/playback')).usePlayback.getState().status).toBe('loading');
 });

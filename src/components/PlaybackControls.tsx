@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { usePlayback, currentTrack } from '../stores/playback';
 import { useApp, messageOf } from '../stores/app';
 import { library, queryClient } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, IconButton } from './ui';
 import { Visualizer } from './audio/Visualizer';
 import { setFullscreen } from '../services/fullscreen/controller';

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp, messageOf } from '../../stores/app';
 import { native } from '../../services/navidrome/api';
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import { defaultAudioPreferences } from '../../types/audio';
 import { defaultExperience } from '../../types/experience';
 import type { Preferences } from '../../types/app';

@@ -7,6 +7,7 @@ import { audioGraph } from './audioGraph';
 import { defaultAudioPreferences } from '../../types/audio';
 import { applyMediaSpeed } from './speed';
 import type { AudioPreferences } from '../../types/audio';
+import { useRubixAccount } from '../rubix/auth';
 import { mediaAdapter } from '../../platforms/media';
 
 /** Browser decoding is isolated here so a native WASAPI backend can replace it. */
@@ -43,7 +44,7 @@ class PlaybackEngine {
         audioGraph.pause();
       });
       audio.addEventListener('waiting', () => {
-        if (audio === this.active && !audio.paused) usePlayback.setState({ status: 'loading' });
+        if (audio === this.active && !audio.paused) { this.lastTick = performance.now(); usePlayback.setState({ status: 'loading' }); }
       });
       audio.addEventListener('durationchange', () => {
         if (audio === this.active && Number.isFinite(audio.duration))
@@ -52,7 +53,7 @@ class PlaybackEngine {
       audio.addEventListener('timeupdate', () => {
         if (audio !== this.active) return;
         usePlayback.setState({ time: audio.currentTime });
-        if (!audio.paused) {
+        if (!audio.paused && !audio.seeking && usePlayback.getState().status === 'playing') {
           const now = performance.now();
           this.listened += Math.min((now - this.lastTick) / 1000, 2);
           this.lastTick = now;
@@ -140,6 +141,11 @@ class PlaybackEngine {
     this.playIndex(start);
   }
 
+  loadRemoteQueue(tracks: Track[], start = 0, autoplay = false) {
+    if (!tracks.length || start < 0 || start >= tracks.length) throw Error('Invalid queue.');
+    const queue = entries(tracks); this.originalKeys = queue.map(e => e.key);
+    usePlayback.setState({ queue, index: start }); this.playIndex(start, autoplay);
+  }
   playIndex(index: number, autoplay = true) {
     const entry = usePlayback.getState().queue[index];
     if (!entry) return;
@@ -164,6 +170,7 @@ class PlaybackEngine {
     this.active.volume = audioGraph.status === 'ready' ? 1 : usePlayback.getState().volume;
     usePlayback.setState({
       index,
+      playbackSessionId: crypto.randomUUID(),
       time: 0,
       duration: entry.track.duration ?? 0,
       status: autoplay ? 'loading' : 'paused',
@@ -178,6 +185,7 @@ class PlaybackEngine {
         this.active.src = this.streamUrl(entry.track);
         this.active.load();
       }
+      this.seek(0);
       if (autoplay)
         void this.startAudio().catch(() => {
           if (generation === this.generation) {
@@ -257,10 +265,7 @@ class PlaybackEngine {
       usePlayback.setState({ status: 'stopped', time: state.duration });
       this.updateMediaSession();
     } else if (index === state.index) {
-      this.seek(0);
-      this.listened = 0;
-      this.submittedKey = null;
-      void this.startAudio().catch(() => this.playIndex(index));
+      this.playIndex(index);
     } else this.playIndex(index);
   }
   setVolume(volume: number) {
@@ -433,7 +438,7 @@ class PlaybackEngine {
     } catch {
       /* Playback does not depend on the history cache. */
     }
-    void library.scrobble(entry.track, false).catch(() => {});
+    if (!useRubixAccount.getState().session) void library.scrobble(entry.track, false).catch(() => {});
   }
   private maybeScrobble() {
     const state = usePlayback.getState();
@@ -446,7 +451,7 @@ class PlaybackEngine {
     )
       return;
     this.submittedKey = entry.key;
-    void library.scrobble(entry.track, true).catch(() => {});
+    if (!useRubixAccount.getState().session) void library.scrobble(entry.track, true).catch(() => {});
   }
   private setupMediaSession() {
     if (!('mediaSession' in navigator)) return;

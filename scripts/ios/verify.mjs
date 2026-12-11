@@ -81,6 +81,10 @@ assert.ok(html.includes('data-platform="ios"') && html.includes('viewport-fit=co
 assert.ok(html.indexOf('/startup-theme.js') < html.indexOf('id="startup-screen"'));
 assert.ok(html.includes('rubix player') && html.includes("media-src 'none'"));
 const assets = await readdir('dist-ios/assets');
+// IndexedDB is intentional for the new account-scoped non-secret listening outbox.
+// Auth session persistence is exclusively provided by native AccountKeychain.
+assert.ok((await read('src/services/rubix/storage.ts')).includes('RubixShell.accountStorage'));
+assert.ok((await read('ios/App/App/RubixShellPlugin.swift')).includes('name: "accountStorage"'));
 assert.ok(assets.some((name) => name.endsWith('.woff2')));
 const logoHash = await hash('src-tauri/icons/app-icon.png');
 assert.ok(
@@ -96,7 +100,7 @@ assert.ok(
 for (const file of assets.filter((name) => name.endsWith('.js'))) {
   const code = await read('dist-ios/assets/' + file);
   assert.ok(
-    !/createMediaElementSource|AudioContext|new Audio\(|serviceWorker|indexedDB|__TAURI_INTERNALS__|\/api\/auth\//.test(
+    !/createMediaElementSource|AudioContext|new Audio\(|serviceWorker|__TAURI_INTERNALS__|\/api\/auth\//.test(
       code,
     ),
     `Browser/Tauri services leaked into ${file}`,

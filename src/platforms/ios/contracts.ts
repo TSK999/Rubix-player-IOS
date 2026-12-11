@@ -22,6 +22,7 @@ export interface IOSPlaybackState extends PlaybackState {
     'speed' | 'preservePitch' | 'eqEnabled' | 'gains' | 'preamp'
   >;
   sequence: number;
+  listenedSeconds?: number;
   downloadBytes: number;
   downloadTotal?: number | null;
   fromCache: boolean;
@@ -39,6 +40,7 @@ export interface IOSPlaybackPosition {
   time: number;
   duration: number;
   status: PlaybackState['status'];
+  listenedSeconds?: number;
   downloadBytes: number;
   downloadTotal?: number | null;
 }
@@ -47,7 +49,8 @@ export interface IOSSessionResult {
   playback: IOSPlaybackState;
 }
 export type IOSPlaybackCommand =
-  | { command: 'loadQueue'; tracks: Track[]; index: number; quality: Preferences['streamQuality'] }
+  | { command: 'loadQueue'; tracks: Track[]; index: number; quality: Preferences['streamQuality']; autoplay?: boolean }
+  | { command: 'session'; id: string }
   | { command: 'enqueue'; tracks: Track[]; next: boolean }
   | { command: 'play' | 'pause' | 'stop' | 'next' | 'previous' }
   | { command: 'seek'; time: number }
@@ -70,11 +73,17 @@ export interface IOSBootstrap {
     networking: true;
     backgroundPlayback: true;
     effects: true;
-    playbackMode: 'download-before-playback';
+    playbackMode: 'progressive-streaming';
   };
   recoveredPreferences: boolean;
 }
 export interface RubixShellBridge {
+  offlineTracks?(): Promise<{ items: { track: Track; quality: Preferences['streamQuality']; bytes: number; savedAt: number }[] }>;
+  downloadTrack?(value: { track: Track; quality: Preferences['streamQuality'] }): Promise<void>;
+  cancelDownload?(value: { id: string }): Promise<void>;
+  removeDownload?(value: { id: string; quality: string }): Promise<void>;
+  addListener(event: 'downloadProgress', callback: (state: { id: string; bytes: number; total: number }) => void): Promise<PluginListenerHandle>;
+  accountStorage?(value: { operation: 'get' | 'set' | 'remove'; key: string; value?: string }): Promise<{ value?: string | null }>;
   bootstrap(): Promise<IOSBootstrap>;
   savePreferences(value: { preferences: Preferences; appearance: LaunchTheme }): Promise<void>;
   saveEndpoint(value: { endpoint: string }): Promise<void>;

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Album,
+  BarChart3,
   ChevronLeft,
   Clock3,
   Heart,
@@ -26,6 +27,7 @@ const items: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: 'tracks', label: 'Tracks', icon: Music2 },
   { page: 'playlists', label: 'Playlists', icon: ListMusic },
   { page: 'favorites', label: 'Favorites', icon: Heart },
+  { page: 'statistics', label: 'Listening statistics', icon: BarChart3 },
   { page: 'recent', label: 'Recently Added', icon: Clock3 },
 ];
 export function Sidebar() {

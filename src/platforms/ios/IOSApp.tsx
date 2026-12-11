@@ -1,3 +1,4 @@
+import { Statistics } from '../../components/connected/Statistics';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, messageOf } from '../../stores/app';
 import { startThemeSync } from '../../services/theme/themes';
@@ -31,6 +32,8 @@ import '../../mobile/mobile.css';
 function LibraryContent() {
   const route = useApp((s) => s.route);
   switch (route.page) {
+    case 'statistics':
+      return <Statistics />;
     case 'home':
       return <Home />;
     case 'albums':

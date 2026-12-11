@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Save, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useApp, messageOf } from '../../stores/app';
 import { audioGraph } from '../../services/playback/audioGraph';
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import {
   BUILTIN_PRESETS,
   EQ_FREQUENCIES,

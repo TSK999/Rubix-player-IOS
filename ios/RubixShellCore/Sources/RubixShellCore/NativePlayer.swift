@@ -21,6 +21,7 @@ public actor NativePlayer {
     private var listener: (@Sendable (NativePlaybackState) -> Void)?
     private var positionListener: (@Sendable (NativePlaybackPosition) -> Void)?
     private var visible = true
+    private var lastListenTick = Date()
     private var sequence: Int64 = 0
     private var lastSave = Date.distantPast, lastProgress = Date.distantPast
     private var configuredQuality = "original"
@@ -39,7 +40,7 @@ public actor NativePlayer {
     public func reportControlError() { state.error = "The playback command failed. Reopen Rubix Player and try again."; publish() }
     public func cancelPendingTransfer() {
         guard state.status == "loading" else { return }; pause()
-        state.status = "error"; state.error = "The background track download could not finish. Reopen Rubix Player and tap Play."; publish(); persist()
+        state.status = "error"; state.error = "The stream was interrupted. Reconnect and tap Play to resume."; publish(); persist()
     }
     public func setListener(_ value: (@Sendable (NativePlaybackState) -> Void)?) { listener = value }
     public func setPositionListener(_ value: (@Sendable (NativePlaybackPosition) -> Void)?) { positionListener = value }
@@ -59,10 +60,14 @@ public actor NativePlayer {
         }; publish()
     }
     public func snapshot() -> NativePlaybackState { updateTime(); sequence += 1; state.sequence = sequence; return state }
+    public func adoptPlaybackSession(_ id: String) throws {
+        guard UUID(uuidString: id) != nil else { throw NativeError.invalidRequest }
+        state.playbackSessionId = id; publish(); persist()
+    }
     public func setVisible(_ value: Bool) { visible = value; if value { startTicks(); publish() } }
     public func recoverOutputConfiguration() throws {
         guard state.status == "playing", !interrupted, let current = driver,
-              !current.engine.isRunning || !current.node.isPlaying else { return }
+              !current.outputRunning else { return }
         updateTime(); token = UUID(); current.close(); current.deactivateSession(); driver = nil
         state.delivered = nil; state.status = "paused"; try play()
     }
@@ -74,15 +79,16 @@ public actor NativePlayer {
         token = UUID(); sourceTask?.cancel(); sourceTask = nil; tickTask?.cancel(); tickTask = nil; driver?.close(); driver?.deactivateSession()
         state = NativePlaybackState(); state.audio = audio; account = nil; originalOrder = []; publish()
     }
-    public func loadQueue(_ tracks: [NativeTrack], index: Int, quality: String) async throws {
+    public func loadQueue(_ tracks: [NativeTrack], index: Int, quality: String, autoplay: Bool = true) async throws {
         guard !tracks.isEmpty, tracks.count <= 2000, tracks.indices.contains(index) else { throw NativeError.invalidRequest }
         for track in tracks { try track.validate() }; try NativeRequestPolicy.validateQuality(quality); guard account != nil else { throw NativeError.signedOut }
         state.queue = tracks.map { NativeQueueEntry(track: $0) }; state.index = index; configuredQuality = quality; state.quality = quality
-        originalOrder = state.queue.map(\.key); if state.shuffle { shuffleTail() }; try await select(index)
+        originalOrder = state.queue.map(\.key); if state.shuffle { shuffleTail() }; try await select(index, autoplay: autoplay)
     }
     public func select(_ index: Int, autoplay: Bool = true) async throws {
         guard state.queue.indices.contains(index), account != nil else { throw NativeError.invalidRequest }
         token = UUID(); let stamp = token; sourceTask?.cancel(); driver?.close()
+        state.playbackSessionId = UUID().uuidString; state.listenedSeconds = 0; lastListenTick = Date()
         state.index = index; state.time = 0; state.duration = state.current?.track.duration ?? 0; state.error = nil; state.delivered = nil
         state.downloadBytes = 0; state.downloadTotal = nil; state.fromCache = false; resumeAfterInterruption = false; state.status = autoplay && !interrupted ? "loading" : "paused"; publish(); persist()
         await cache.pin(nil); if autoplay && !interrupted && stamp == token { startSource() }
@@ -93,11 +99,32 @@ public actor NativePlayer {
         let pending = prefetchKey == entry.track.id + ":" + quality ? prefetchTask : nil
         sourceTask = Task { [weak self, proxy] in
             do {
+                if let stream = try await proxy.stream(track: entry.track, quality: quality) {
+                    try Task.checkCancellation(); await self?.streamReady(stamp, source: stream); return
+                }
                 if let pending = pending { await pending.value; try Task.checkCancellation() }
                 let (url,cached) = try await proxy.audio(track: entry.track, quality: quality) { [weak self] bytes,total in Task { await self?.downloadProgress(stamp, bytes: bytes, total: total) } }
                 try Task.checkCancellation(); await self?.sourceReady(stamp, url: url, cached: cached)
             } catch { await self?.sourceFailed(stamp, error: error) }
         }
+    }
+    private func streamReady(_ stamp: UUID, source: NativeStream) async {
+        guard stamp == token, state.status == "loading" else { return }
+        let next = makeDriver(); driver = next
+        do {
+            try next.setAudio(audio)
+            if source.url.isFileURL {
+                try next.open(source.url, time: state.time) { [weak self] in Task { await self?.completed(stamp) } }
+            } else {
+                try await next.openStream(source, time: state.time) { [weak self] in Task { await self?.completed(stamp) } }
+            }
+            guard stamp == token, !Task.isCancelled else { next.close(); return }
+            state.duration = next.duration > 0 ? next.duration : state.duration
+            state.delivered = next.facts; state.fromCache = source.url.isFileURL
+            try next.play(volume: state.volume); state.status = "playing"; state.error = nil
+            if let track = state.current?.track { state.recent = [track] + Array(state.recent.filter { $0.id != track.id }.prefix(99)) }
+            publish(); persist(); startTicks()
+        } catch { next.close(); sourceFailed(stamp, error: error) }
     }
     private func downloadProgress(_ stamp: UUID, bytes: Int64, total: Int64?) {
         guard stamp == token, state.status == "loading" else { return }; state.downloadBytes = bytes; state.downloadTotal = total
@@ -126,14 +153,14 @@ public actor NativePlayer {
     }
     public func play() throws {
         guard !interrupted else { throw NativeError.audioUnavailable }; guard state.current != nil, !["playing","loading"].contains(state.status) else { return }
-        if state.delivered != nil, let driver = driver {
+        if let driver = driver, driver.hasSource {
             if state.time >= state.duration - 0.02 { try scheduleSeek(0) }; try driver.play(volume: state.volume); state.status = "playing"; publish(); startTicks(); prepareNext()
         } else { if state.duration > 0, state.time >= state.duration - 0.02 { state.time = 0 }; startSource() }
     }
     public func pause() {
         resumeAfterInterruption = false; prefetchTask?.cancel(); prefetchTask = nil; prefetchKey = nil
         updateTime(); token = UUID(); sourceTask?.cancel(); sourceTask = nil; driver?.pause()
-        if driver != nil, state.delivered != nil { try? scheduleSeek(state.time) }
+        if driver?.hasSource == true { try? scheduleSeek(state.time) }
         state.status = state.current == nil ? "idle" : "paused"; driver?.deactivateSession(); tickTask?.cancel(); tickTask = nil; publish(); persist()
     }
     public func stop() async { await halt(atEnd: false) }
@@ -147,7 +174,7 @@ public actor NativePlayer {
     public func seek(_ time: Double) throws {
         guard time.isFinite, state.current != nil else { throw NativeError.invalidRequest }
         let value = max(0,min(time,state.duration > 0 ? state.duration : time))
-        if state.delivered == nil { state.time = value; publish(); persist(); return }
+        if driver?.hasSource != true { state.time = value; publish(); persist(); return }
         let resume = state.status == "playing"; try scheduleSeek(value); if resume { try driver?.play(volume: state.volume) }; state.time = value; publish(); persist()
     }
     private func scheduleSeek(_ time: Double) throws { token = UUID(); let stamp = token; try driver?.seek(time) { [weak self] in Task { await self?.completed(stamp) } } }
@@ -197,20 +224,27 @@ public actor NativePlayer {
         else { state.queue = []; state.index = -1; originalOrder = []; await stop(); return }; originalOrder = state.queue.map(\.key); publish(); persist(); prepareNext()
     }
     private func prepareNext() {
-        guard state.status == "playing", account != nil else { return }
-        let index = state.repeat == "one" ? state.index : (state.index + 1 < state.queue.count ? state.index + 1 : (state.repeat == "all" ? 0 : -1))
-        guard state.queue.indices.contains(index) else { prefetchTask?.cancel(); prefetchTask = nil; prefetchKey = nil; return }
-        let track = state.queue[index].track, quality = configuredQuality, key = track.id + ":" + configuredQuality
-        if prefetchKey == key { return }; prefetchTask?.cancel(); prefetchKey = key
-        prefetchTask = Task { [proxy] in _ = try? await proxy.audio(track: track, quality: quality, progress: { _,_ in }) }
+        prefetchTask?.cancel(); prefetchTask = nil; prefetchKey = nil
     }
-    private func updateTime() { if state.status == "playing", let driver = driver { state.time = driver.position() } }
+    private func updateTime() {
+        if ["playing", "loading"].contains(state.status), let driver = driver, driver.hasSource {
+            state.time = driver.position()
+            if let status = driver.streamStatus { state.status = status }
+            if let error = driver.streamError { state.status = "error"; state.error = error.localizedDescription }
+            if driver.duration > 0 { state.duration = driver.duration }
+        }
+    }
     private func publish(full: Bool = true) { updateTime(); sequence += 1; state.sequence = sequence; if full { systemListener?(state) }; guard visible else { return }; if full { listener?(state) } else { positionListener?(NativePlaybackPosition(state)) } }
     private func startTicks() {
         guard tickTask == nil, ["loading","playing"].contains(state.status) else { return }
         tickTask = Task { [weak self] in while !Task.isCancelled { try? await Task.sleep(nanoseconds: 500_000_000); guard !Task.isCancelled else { return }; await self?.tick() } }
     }
-    private func tick() { updateTime(); publish(full: false); if Date().timeIntervalSince(lastSave) >= 10 { persist() } }
+    private func tick() {
+        let now = Date(), elapsed = min(2,max(0,now.timeIntervalSince(lastListenTick))); lastListenTick = now
+        if state.status == "playing", driver?.streamStatus == nil || driver?.streamStatus == "playing" {
+            state.listenedSeconds = (state.listenedSeconds ?? 0) + elapsed
+        }
+        updateTime(); publish(full: false); if Date().timeIntervalSince(lastSave) >= 10 { persist() } }
     private func persist() {
         guard let account = account else { return }
         do { let data = try JSONEncoder().encode(state); guard data.count <= 2 * 1024 * 1024 else { throw NativeError.storage }; try writeProtected(data, to: persistence.appendingPathComponent(account + ".json")); lastSave = Date() }

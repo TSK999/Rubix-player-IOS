@@ -1,4 +1,4 @@
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import { RotateCcw } from 'lucide-react';
 import { useApp } from '../../stores/app';
 import { defaultAudioPreferences } from '../../types/audio';

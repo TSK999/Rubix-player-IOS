@@ -1,7 +1,7 @@
 import { Play, Pause, LoaderCircle } from 'lucide-react';
 import { usePlayback, currentTrack } from '../stores/playback';
 import { useApp } from '../stores/app';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, IconButton } from '../components/ui';
 export function MiniPlayer() {
   const track = usePlayback(currentTrack),

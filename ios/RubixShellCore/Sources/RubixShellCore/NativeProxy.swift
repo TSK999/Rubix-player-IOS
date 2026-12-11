@@ -1,11 +1,22 @@
 import Foundation
 
+public struct NativeStream: @unchecked Sendable {
+    public let url: URL
+    public let cookies: [HTTPCookie]
+    public init(url: URL, cookies: [HTTPCookie] = []) { self.url = url; self.cookies = cookies }
+}
 public protocol NativeAudioSource: Sendable {
+    func stream(track: NativeTrack, quality: String) async throws -> NativeStream?
     func account() async throws -> String
     func audio(track: NativeTrack, quality: String, progress: @escaping @Sendable (Int64,Int64?) -> Void) async throws -> (URL,Bool)
 }
+public extension NativeAudioSource {
+    // Existing local/offline test sources retain their file driver. Production overrides this.
+    func stream(track: NativeTrack, quality: String) async throws -> NativeStream? { nil }
+}
 public actor NativeProxy: NativeAudioSource {
     public let cache: NativeCache
+    public let downloads: NativeDownloads?
     private let vault: SessionVault
     private let http: NativeHTTP
     private var origin: String
@@ -14,8 +25,8 @@ public actor NativeProxy: NativeAudioSource {
     private var generation = UUID()
     private var sequence: Int64 = 0
     private var listener: (@Sendable (NativeSession) -> Void)?
-    public init(origin: String, vault: SessionVault, http: NativeHTTP, cache: NativeCache) throws {
-        self.origin = try PreferencesStore.validateEndpoint(origin); self.vault = vault; self.http = http; self.cache = cache
+    public init(origin: String, vault: SessionVault, http: NativeHTTP, cache: NativeCache, downloads: NativeDownloads? = nil) throws {
+        self.origin = try PreferencesStore.validateEndpoint(origin); self.vault = vault; self.http = http; self.cache = cache; self.downloads = downloads
     }
     public func setListener(_ value: (@Sendable (NativeSession) -> Void)?) { listener = value }
     public func state() -> NativeSession { view }
@@ -121,6 +132,23 @@ public actor NativeProxy: NativeAudioSource {
         guard stamp == generation, response.response.mimeType?.hasPrefix("image/") == true else { throw NativeError.invalidResponse }
         let file = try await cache.store(response.data, account: account, key: key, kind: "artwork"); guard stamp == generation else { throw CancellationError() }; return file
     }
+    public func stream(track: NativeTrack, quality: String) async throws -> NativeStream? {
+        try track.validate(); try NativeRequestPolicy.validateQuality(quality)
+        let account = try account(), stamp = generation
+        if let file = try await downloads?.file(account: account, id: track.id, quality: quality) { return NativeStream(url: file) }
+        if let file = try await cache.file(account: account, key: track.id + ":" + quality, kind: "audio") {
+            guard stamp == generation else { throw CancellationError() }
+            return NativeStream(url: file)
+        }
+        guard stamp == generation, view.status == "authenticated", let secret = secret,
+              !secret.cookie.isEmpty, let host = URL(string: origin)?.host else { throw NativeError.expired }
+        var components = URLComponents(string: origin + "/api/stream/" + encodedID(track.id))!
+        components.queryItems = [URLQueryItem(name: "quality", value: quality)]
+        guard let cookie = HTTPCookie(properties: [.name: "__Host-rubix", .value: secret.cookie,
+            .domain: host, .path: "/", .secure: "TRUE"]) else { throw NativeError.storage }
+        // Cookie stays in native memory; AVFoundation handles Range, backpressure and decoding.
+        return NativeStream(url: components.url!, cookies: [cookie])
+    }
     public func audio(track: NativeTrack, quality: String, progress: @escaping @Sendable (Int64,Int64?) -> Void) async throws -> (URL,Bool) {
         try track.validate(); try NativeRequestPolicy.validateQuality(quality)
         let account = try account(), key = track.id + ":" + quality, stamp = generation
@@ -135,6 +163,13 @@ public actor NativeProxy: NativeAudioSource {
             if error as? NativeError == .expired { try expire(stamp) }
             else if stamp == generation, error as? NativeError == .unreachable { publish("offline", NativeError.unreachable.localizedDescription) }; throw error
         }
+    }
+    public func download(track: NativeTrack, quality: String, progress: @escaping @Sendable (Int64,Int64?) -> Void) async throws {
+        let account = try account(), stamp = generation
+        let (file,_) = try await audio(track: track, quality: quality, progress: progress)
+        try Task.checkCancellation(); guard stamp == generation else { throw CancellationError() }
+        guard let downloads = downloads else { throw NativeError.storage }
+        try await downloads.save(source: file, account: account, track: track, quality: quality)
     }
     private func encodedID(_ id: String) -> String { id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
     private func object(_ data: Data) throws -> [String:Any] { guard let value = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] else { throw NativeError.invalidResponse }; return value }

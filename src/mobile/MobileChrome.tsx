@@ -1,3 +1,4 @@
+import { ConnectedControls } from '../components/connected/ConnectedControls';
 import { Home, Search, Library, Settings, ChevronLeft, RefreshCw } from 'lucide-react';
 import { IconButton } from '../components/ui';
 export type MobileTab = 'home' | 'search' | 'library' | 'settings';
@@ -18,6 +19,7 @@ export function MobileHeader({
         <ChevronLeft size={23} />
       </IconButton>
       <span>RUBIX</span>
+      <ConnectedControls />
       {onRefresh ? (
         <IconButton label="Refresh library" onClick={onRefresh}>
           <RefreshCw size={19} />

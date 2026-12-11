@@ -1,3 +1,5 @@
+import { ConnectedControls } from '../components/connected/ConnectedControls';
+import { Statistics } from '../components/connected/Statistics';
 import { MiniPlayer } from './MiniPlayer';
 import { MobileHeader, MobileNavigation } from './MobileChrome';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -5,7 +7,7 @@ import { ChevronLeft, ChevronDown, ListMusic, X, Download, Heart, Music2 } from 
 import { useApp, messageOf } from '../stores/app';
 import { usePlayback, currentTrack } from '../stores/playback';
 import { connection, queryClient } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { startThemeSync } from '../services/theme/themes';
 import {
   AlbumDetail,
@@ -98,6 +100,7 @@ function Login() {
   return (
     <main className="mobile-login">
       <img src="/icons/apple-touch-icon.png" alt="Rubix Player" width="76" height="76" />
+      <ConnectedControls />
       <h1>Rubix Player</h1>
       <p>Sign in to your Navidrome library.</p>
       <form onSubmit={(e) => void submit(e)}>
@@ -201,6 +204,8 @@ function DownloadsPage() {
 function Page() {
   const route = useApp((s) => s.route);
   switch (route.page) {
+    case 'statistics':
+      return <Statistics />;
     case 'home':
       return <Home />;
     case 'albums':

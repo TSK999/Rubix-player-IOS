@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ListMusic, X } from 'lucide-react';
 import { useApp } from '../stores/app';
 import { usePlayback } from '../stores/playback';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, Empty, formatTime, IconButton } from './ui';
 
 export function Queue() {

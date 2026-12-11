@@ -7,7 +7,7 @@ import { usePlayback } from '../stores/playback';
 import { useDialogs } from '../stores/dialogs';
 import type { Album, AlbumSort } from '../types/music';
 import { useDebounce } from '../hooks/useDebounce';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { AlbumGrid } from '../components/AlbumCard';
 import { TrackTable } from '../components/TrackTable';
 import {
