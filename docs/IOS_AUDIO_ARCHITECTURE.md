@@ -1,4 +1,40 @@
-# Native iOS architecture — milestone 3
+# Native iOS architecture — v0.5.0 Connected
+
+The bundled React/Capacitor UI and actor-owned native player remain in place. Normal online
+playback now uses `NativeProxy.stream` and `ProgressiveAudioDriver` (AVPlayer/AVURLAsset)
+with the existing authenticated proxy cookie and a preferred 20-second forward buffer.
+AVFoundation owns byte ranges, buffering and format decoding. Obsolete item loads are
+cancelled; reconnect retries preserve the actual source position. No normal-play request
+requires a full track download and the old next-track download prefetch is disabled.
+
+A native MTAudioProcessingTap applies ten RBJ biquads and preamp to the streaming PCM.
+AVPlayer spectral/varispeed algorithms retain speed with optional pitch preservation. The
+existing AVAudioEngine file path and Audio Units remain for explicit offline or legacy cached
+files. Neither transport adds independent pitch shifting or ReplayGain. Native reverb and
+visualization remain unsupported, as in the audited baseline.
+
+`NativeDownloads` owns explicit download progress, cancellation/removal and account-scoped
+permanent files (2 GB total, 256 MB per track). The original 512 MB evictable cache is retained
+for upgrades; online play does not populate it. Format observations come from AVFoundation;
+unavailable codec/bit-depth information is omitted.
+
+`NativeListening` persists real native listening deltas while JavaScript is suspended and
+exports metadata to the same account's IndexedDB outbox after resume. Rubix identity tokens
+use a separate Keychain service. Music proxy secrets still use the original vault. No audio,
+private URL or credential crosses Connect. Connect requires a running foreground WebSocket;
+background audio and lock-screen commands remain native.
+
+The iOS build continues to exclude the browser audio engine and web service worker. Account
+synchronization may use IndexedDB for metadata; it never becomes the audio transport.
+The original system controls, interruption handling, paused queue restoration and startup
+ownership are retained. Physical iPhone streaming/DSP/network acceptance is still required;
+see [current results](V0.5.0_TEST_RESULTS.md) and [release boundaries](V0.5.0_KNOWN_ISSUES.md).
+
+## Historical milestone 3 architecture
+
+The following describes the pre-v0.5.0 implementation for comparison. Its full-track online
+acquisition, automatic lookahead and no-IndexedDB statements are superseded above.
+
 
 The existing React mobile/library UI runs in the bundled Capacitor WKWebView.
 Native URLSession handles sign-in, session restoration, library requests, artwork

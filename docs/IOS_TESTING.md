@@ -1,4 +1,12 @@
-# iOS testing — milestone 3
+# iOS validation
+
+For v0.5.0 test counts, build artifacts and pending physical-device acceptance, use
+[V0.5.0_TEST_RESULTS.md](V0.5.0_TEST_RESULTS.md). The additional native suite covers listening
+persistence, handoff totals and explicit offline files. Progressive output on a phone still
+requires the stated physical-device checks.
+
+## Historical milestone 3 validation
+
 
 `build-report.json` in each successful Actions artifact records the exact source
 commit, actual test counts, toolchain, physical-device binary validation, IPA
@@ -19,7 +27,7 @@ account changes, real shared Home actions, Strict Mode and startup failure state
 
 The macOS packager requires all 26 native Swift tests before device compilation.
 The workflow also requires all frontend, Rust, desktop Playwright and Node server
-regressions. No skipped cases, weaker assertions or enlarged timeouts hide errors.
+regressions. Failures stop packaging; test-server startup timeouts are separate from test assertions.
 Failure stops packaging and retains logs. Native tests use fixtures and a memory
 vault; they do not claim access to a real private server or Keychain signing setup.
 AVAudioEngine offline rendering measures actual decoded output, not iPhone routes.

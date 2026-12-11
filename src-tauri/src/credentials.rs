@@ -62,7 +62,7 @@ fn read_manifest(key: &str) -> Result<Option<(String, usize)>, String> {
         Ok(value) => {
             let (id, count) = value.split_once(':').ok_or("Invalid account credential manifest.")?;
             let count: usize = count.parse().map_err(|_| "Invalid account credential manifest.")?;
-            if uuid::Uuid::parse_str(id).is_err() || count == 0 || count > 64 { return Err("Invalid account credential manifest.".into()); }
+            if uuid::Uuid::parse_str(id).is_err() || count == 0 || count > 128 { return Err("Invalid account credential manifest.".into()); }
             Ok(Some((id.to_string(), count)))
         },
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -89,13 +89,7 @@ pub fn account_storage(operation: String, key: String, value: Option<String>) ->
         },
         "set" => {
             let data = zeroize::Zeroizing::new(value.ok_or("Account session missing.")?);
-            if data.len() > 64000 { return Err("Account session is too large.".into()); }
-            let mut chunks = Vec::new(); let mut chunk = String::new();
-            for c in data.chars() {
-                if chunk.len() + c.len_utf8() > 1800 { chunks.push(chunk); chunk = String::new(); }
-                chunk.push(c);
-            }
-            chunks.push(chunk);
+            let chunks = rubix_core::credential_chunks::account_session_chunks(&data)?;
             let id = uuid::Uuid::new_v4().to_string();
             for (index,chunk) in chunks.iter().enumerate() {
                 if account_entry(&format!("{key}:{id}:{index}"))?.set_password(chunk).is_err() {

@@ -20,14 +20,15 @@ async function join(index,user,privateChannel=true){
 try{
   // Two clients under account A verify both receiving Broadcast and reading Presence.
   const own=await join(0,users[0]);assert.equal(own.status,'SUBSCRIBED','Own private channel must join.');
-  const same=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});await same.realtime.setAuth(tokens[0]);
+  const same=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});clients.push(same);await same.realtime.setAuth(tokens[0]);
   const peer=same.channel(`connect:user:${users[0]}`,{config:{private:true,broadcast:{ack:true,self:false},presence:{key:'verification-peer'}}});
   const broadcast=new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Broadcast receive failed')),10000);peer.on('broadcast',{event:'verification'},({payload})=>{if(payload.nonce==='player-policy-test'){clearTimeout(timeout);resolve();}});});
   const presence=new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Presence read failed')),10000);peer.on('presence',{event:'sync'},()=>{if(Object.values(peer.presenceState()).flat().some(v=>v.verification==='presence')){clearTimeout(timeout);resolve();}});});
-  await new Promise((resolve,reject)=>peer.subscribe(status=>{if(status==='SUBSCRIBED')resolve();else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')reject(Error('Same-account peer could not join'));}));
+  const observations=Promise.all([broadcast,presence]);observations.catch(()=>{});
+  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Same-account peer join timed out')),10000);peer.subscribe(status=>{if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve();}else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){clearTimeout(timeout);reject(Error('Same-account peer could not join'));}});});
   assert.equal(await own.channel.track({verification:'presence'}),'ok','Presence write must succeed.');
   assert.equal(await own.channel.send({type:'broadcast',event:'verification',payload:{nonce:'player-policy-test'}}),'ok','Broadcast write must succeed.');
-  await Promise.all([broadcast,presence]);await same.removeAllChannels();
+  await observations;await same.removeAllChannels();
   const other=await join(1,users[1]);assert.equal(other.status,'SUBSCRIBED');
   const crossA=await join(0,users[1]),crossB=await join(1,users[0]);
   assert.notEqual(crossA.status,'SUBSCRIBED','A must not join B topic');assert.notEqual(crossB.status,'SUBSCRIBED','B must not join A topic');
