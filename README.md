@@ -1,18 +1,26 @@
 # Rubix Player
 
-## Native iPhone target — milestone 3
+## v0.5.0 — Connected
 
-The Capacitor/Swift target reuses the existing library screens, themes, startup
-and settings. Native URLSession signs in through the existing private proxy;
-one AVAudioEngine owns background playback and the queue. Native lock-screen
-controls, ten-band EQ with preamp and presets, and 0.50–1.50× speed with optional
-pitch preservation are implemented. Tracks download fully into a bounded cache;
-native lookahead prepares the next file. Reverb and visualization remain later work.
+Native iOS playback now streams progressively through AVPlayer with a preferred 20-second
+forward buffer, native EQ, speed/pitch preservation and system media controls. Permanent
+downloads are explicit and separately managed. The existing AVAudioEngine path remains for
+offline files. Desktop and web keep their existing playback engines, themes and settings.
 
-Read [build instructions](docs/IOS_BUILD_WINDOWS.md), [signing](docs/IOS_SIGNING.md),
-[architecture](docs/IOS_AUDIO_ARCHITECTURE.md) and [test status](docs/IOS_TESTING.md).
-The macOS workflow compiles and validates the unsigned device IPA. Signing and
-private-server/iPhone checks remain manual. Windows and web remain separate targets.
+The existing Rubix account connects private devices, remote controls, acknowledged handoff,
+listening history, statistics and portable audio preferences. Navidrome music playback remains
+available without a Rubix account. Music, credentials and private server URLs stay on the
+device/server.
+
+**The managed Lovable backend changes are prepared, not deployed.** Apply
+[LOVABLE_DEPLOYMENT.md](LOVABLE_DEPLOYMENT.md) before accepting production cloud features.
+Read the [release notes](docs/V0.5.0_RELEASE.md), [configuration](docs/V0.5.0_CONFIGURATION.md),
+[validation results](docs/V0.5.0_TEST_RESULTS.md), [known issues](docs/V0.5.0_KNOWN_ISSUES.md)
+and [performance evidence](docs/V0.5.0_PERFORMANCE.md).
+
+Read [iOS build instructions](docs/IOS_BUILD_WINDOWS.md), [signing](docs/IOS_SIGNING.md) and
+[architecture](docs/IOS_AUDIO_ARCHITECTURE.md). The macOS workflow compiles and validates an
+unsigned device IPA; sideload signing and physical-device acceptance remain separate.
 
 ```powershell
 npm.cmd ci
@@ -20,9 +28,8 @@ npm.cmd run ios:sync
 npm.cmd run ios:verify
 ```
 
-The desktop startup update is documented in [docs/STARTUP.md](docs/STARTUP.md),
-including reference timing, saved-theme initialization, validation limits and
-the Windows build script. A new native executable must be built for this update.
+The desktop startup update is documented in [docs/STARTUP.md](docs/STARTUP.md). Windows
+startup scripts, the web supervisor and existing Tailscale configuration are retained.
 
 ## iPhone PWA extension
 
@@ -104,7 +111,7 @@ target/release/bundle/msi/*.msi
 
 The build command requests both a per-user NSIS installer and an MSI. These are unsigned unless you supply a Windows signing certificate through Tauri's normal signing configuration. Installer generation requires access to Tauri's packaging tool downloads.
 
-The included [Windows build workflow](.github/workflows/windows-build.yml) runs checks and browser playback tests, builds both installers on a Windows runner, and uploads the executable and installer artifacts. Add the source to your own GitHub repository, open Actions, and run **Windows build**. The workflow has not been run for this package; it is not a hosted installer download.
+The included [Windows build workflow](.github/workflows/windows-build.yml) runs checks and browser playback tests, builds both installers on a Windows runner, and uploads the executable and installer artifacts. Add the source to your own GitHub repository, open Actions, and run **Windows build**. See [current release validation](docs/V0.5.0_TEST_RESULTS.md) for the actual build runs and packaged-output status.
 
 ## Controls
 

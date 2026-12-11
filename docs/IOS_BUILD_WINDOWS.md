@@ -1,10 +1,10 @@
-# Rubix Player iOS — milestone 3
+# Rubix Player iOS — v0.5.0 Connected
 
-The bundled native target now implements private-proxy sign-in, library/artwork
-transport and native playback. Each track downloads fully before Play.
-One native service owns the queue. Background/system playback, native EQ and speed/pitch are implemented.
-Actual phone testing remains a separate acceptance gate. The latest successful Actions report is authoritative for this
-revision's compile/test/IPA result. Signing and phone/server tests remain manual.
+For v0.5.0, native online playback is progressive and permanent downloads are explicit.
+The existing private-proxy authentication, library UI, background/system playback and native
+EQ/speed/pitch preservation remain. Consult [release notes](V0.5.0_RELEASE.md),
+[architecture](IOS_AUDIO_ARCHITECTURE.md) and [current validation](V0.5.0_TEST_RESULTS.md).
+The build/signing procedure below remains applicable; physical phone/server checks are separate.
 
 ## Baseline and targets
 
@@ -32,7 +32,7 @@ revision's compile/test/IPA result. Signing and phone/server tests remain manual
 | iOS deployment target                    | 15.0                                                                          |
 | Project / target / shared scheme         | `ios/App/App.xcodeproj` / `App` / `App`                                       |
 | Display name / default bundle identifier | Rubix Player / `com.rubix.player`                                             |
-| Marketing version                        | Existing 0.3.0; desktop version is unchanged                                  |
+| Marketing version                        | 0.5.0 across npm, native iOS and desktop                                  |
 | iOS build number                         | Separate positive integer; GitHub run number in CI                            |
 
 The bundle identifier matches the existing application identity rather than the example identifier in the request. Keep it consistent for updates. `RUBIX_IOS_APP_ID` can override it during preparation if your signing setup requires another identifier; changing it can create a different application/data container. Change CI configuration deliberately once rather than per build. `ios/build-config.json` is the checked-in native build contract. The packager checks the real Xcode scheme/target and reads the actual product path from build settings; it does not guess a workspace or app filename.

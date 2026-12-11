@@ -13,7 +13,7 @@ import type { Album } from '../types/music';
 import { useApp, messageOf } from '../stores/app';
 import { useDialogs } from '../stores/dialogs';
 import { library } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, IconButton } from './ui';
 import { ContextMenu } from './ContextMenu';
 

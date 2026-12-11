@@ -408,6 +408,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            credentials::account_storage,
             library_sync,
             library_status,
             library_metadata,

@@ -22,6 +22,15 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     public let identifier = "RubixShellPlugin"
     public let jsName = "RubixShell"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "restoreListening", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "configureListening", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listeningEvents", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "acknowledgeListening", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "offlineTracks", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "downloadTrack", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "removeDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "accountStorage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "bootstrap", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "savePreferences", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveEndpoint", returnType: CAPPluginReturnPromise),
@@ -41,6 +50,8 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     ]
     private let work = DispatchQueue(label: "com.rubix.player.settings")
     private var observers: [NSObjectProtocol] = []
+    private var downloads: [String: Task<Void,Never>] = [:]
+    private let downloadLock = NSLock()
     private var documentCall: CAPPluginCall?
     public override func load() {
         Task { [weak self] in
@@ -68,13 +79,80 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
 
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    @objc func restoreListening(_ call: CAPPluginCall) {
+        guard let value = call.getObject("event") else { call.reject("Invalid listening event."); return }
+        run(call) { services in
+            let event = try JSONDecoder().decode(PlayerListenEvent.self,from:JSONSerialization.data(withJSONObject:value))
+            try await services.player.restoreListening(event); return [:]
+        }
+    }
+    @objc func configureListening(_ call: CAPPluginCall) {
+        run(call) { services in
+            try await services.player.configureListening(user:call.getString("user"),server:call.getString("server"),device:call.getString("device")); return [:]
+        }
+    }
+    @objc func listeningEvents(_ call: CAPPluginCall) {
+        guard let user = call.getString("user") else { call.reject("Sign in to Rubix."); return }
+        run(call) { services in
+            let events = try await services.player.listeningEvents(user:user)
+            return ["events":try events.map{try bridgeObject($0)}]
+        }
+    }
+    @objc func acknowledgeListening(_ call: CAPPluginCall) {
+        guard let user = call.getString("user"), let ids = call.getArray("ids",String.self), ids.count <= 1000 else { call.reject("Invalid listening checkpoint."); return }
+        run(call) { services in try await services.player.acknowledgeListening(user:user,ids:ids); return [:] }
+    }
+    @objc func offlineTracks(_ call: CAPPluginCall) {
+        run(call) { services in
+            let account = try await services.proxy.account()
+            let records = try await services.downloads.list(account: account)
+            return ["items": try records.map { try bridgeObject($0) }]
+        }
+    }
+    @objc func downloadTrack(_ call: CAPPluginCall) {
+        guard let value = call.getObject("track"), let quality = call.getString("quality"), let id = value["id"] as? String else { call.reject("Invalid download."); return }
+        downloadLock.lock()
+        guard downloads[id] == nil else { downloadLock.unlock(); call.reject("This download is already running."); return }
+        let task = Task { [weak self] in
+            do {
+                let track = try JSONDecoder().decode(NativeTrack.self, from: JSONSerialization.data(withJSONObject: value))
+                let services = try RubixNative.services.get()
+                try await services.proxy.download(track: track, quality: quality) { [weak self] bytes,total in
+                    DispatchQueue.main.async { self?.notifyListeners("downloadProgress", data: ["id": id,"bytes": bytes,"total": total ?? 0]) }
+                }
+                call.resolve()
+            } catch { call.reject(error is CancellationError ? "Download cancelled." : error.localizedDescription) }
+            self?.finishDownload(id)
+        }
+        downloads[id] = task; downloadLock.unlock()
+    }
+    private func finishDownload(_ id: String) { downloadLock.lock(); downloads.removeValue(forKey: id); downloadLock.unlock() }
+    @objc func cancelDownload(_ call: CAPPluginCall) {
+        guard let id = call.getString("id") else { call.reject("Invalid download."); return }
+        downloadLock.lock(); let task = downloads[id]; downloadLock.unlock(); task?.cancel(); call.resolve()
+    }
+    @objc func removeDownload(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), let quality = call.getString("quality") else { call.reject("Invalid download."); return }
+        run(call) { services in
+            let account = try await services.proxy.account()
+            try await services.downloads.remove(account: account, id: id, quality: quality); return [:]
+        }
+    }
+    @objc func accountStorage(_ call: CAPPluginCall) {
+        guard let operation = call.getString("operation"), let key = call.getString("key") else { call.reject("Invalid account storage request."); return }
+        work.async {
+            do { let value = try AccountKeychain().perform(operation: operation, key: key, value: call.getString("value"))
+                if let value = value { call.resolve(["value": value]) } else { call.resolve(["value": NSNull()]) }
+            } catch { call.reject("Secure Rubix account storage is unavailable.") }
+        }
+    }
     @objc func bootstrap(_ call: CAPPluginCall) {
         work.async {
             do {
                 let state = try RubixSettings.store().load(), info = Bundle.main.infoDictionary ?? [:]
                 call.resolve(["schemaVersion": 3, "preferences": state.preferences, "endpoint": state.endpoint,
                               "recoveredPreferences": state.recovered,
-                              "capabilities": ["milestone": 3, "nativePlayback": true, "networking": true, "backgroundPlayback": true, "effects": true, "playbackMode": "download-before-playback"],
+                              "capabilities": ["milestone": 3, "nativePlayback": true, "networking": true, "backgroundPlayback": true, "effects": true, "playbackMode": "progressive-streaming"],
                               "info": ["name": info["CFBundleDisplayName"] as? String ?? "Rubix Player",
                                        "version": info["CFBundleShortVersionString"] as? String ?? "unknown",
                                        "build": info["CFBundleVersion"] as? String ?? "unknown",
@@ -164,7 +242,8 @@ public final class RubixShellPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
                 guard let list = call.getArray("tracks"), list.count <= 2000 else { throw NativeError.invalidRequest }
                 let encoded = try JSONSerialization.data(withJSONObject: list); guard encoded.count <= 2 * 1024 * 1024 else { throw NativeError.invalidRequest }
                 let tracks = try JSONDecoder().decode([NativeTrack].self, from: encoded)
-                if command == "loadQueue" { try await player.loadQueue(tracks, index: call.getInt("index") ?? 0, quality: call.getString("quality") ?? "original") } else { try await player.enqueue(tracks, next: call.getBool("next") ?? false) }
+                if command == "loadQueue" { try await player.loadQueue(tracks, index: call.getInt("index") ?? 0, quality: call.getString("quality") ?? "original", autoplay: call.getBool("autoplay") ?? true) } else { try await player.enqueue(tracks, next: call.getBool("next") ?? false) }
+            case "session": try await services.player.adoptPlaybackSession(call.getString("id") ?? "", inherited: call.getDouble("inherited") ?? 0, scrobble: call.getString("scrobble") ?? "pending")
             case "play": try await player.play()
             case "pause": await player.pause()
             case "stop": await player.stop()

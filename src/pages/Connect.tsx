@@ -1,8 +1,9 @@
+import { ConnectedControls } from '../components/connected/ConnectedControls';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, Server } from 'lucide-react';
 import { connection, desktopAvailable, queryClient } from '../services/navidrome/api';
 import { useApp, messageOf } from '../stores/app';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { IconButton } from '../components/ui';
 
 export function Connect() {
@@ -45,6 +46,7 @@ export function Connect() {
         <div className="connect-card">
           <div className="connect-heading">
             <Server size={20} />
+            <ConnectedControls />
             <h1>Connect Server</h1>
           </div>
           <p className="secondary-text mb-7">Enter your Navidrome server details.</p>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { player } from '../../services/playback/engine';
+import { player } from '../../services/rubix/transport';
 import { currentTrack, usePlayback } from '../../stores/playback';
 import { messageOf, useApp } from '../../stores/app';
 import { activeLyric, desktopLibrary, useLyrics } from './library';

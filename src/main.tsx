@@ -1,3 +1,4 @@
+import { ConnectedRuntime } from './components/connected/ConnectedRuntime';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
+      <ConnectedRuntime />
     </QueryClientProvider>
   </StrictMode>,
 );

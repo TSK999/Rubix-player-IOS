@@ -1,9 +1,11 @@
+import { useConnect } from '../services/rubix/connect';
 import { Heart, ListMusic, Maximize2, Volume2, VolumeX, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
-import { usePlayback, currentTrack } from '../stores/playback';
+import { currentTrack } from '../stores/playback';
+import { usePlaybackView as usePlayback } from '../services/rubix/playbackView';
 import { useApp, messageOf } from '../stores/app';
 import { library, queryClient } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { Artwork, IconButton } from './ui';
 import { Visualizer } from './audio/Visualizer';
 import { setFullscreen } from '../services/fullscreen/controller';
@@ -15,6 +17,7 @@ export function VolumeControl() {
   const volume = usePlayback((state) => state.volume);
   const [unmutedVolume, setUnmutedVolume] = useState(0.75);
   const persist = () => {
+    if (useConnect.getState().target) return;
     void useApp
       .getState()
       .updatePreferences({ volume: usePlayback.getState().volume })
@@ -53,9 +56,10 @@ export function VolumeControl() {
   );
 }
 export function TrackFavorite() {
+  const remote = useConnect((s) => !!s.target);
   const track = usePlayback(currentTrack);
   const [busy, setBusy] = useState(false);
-  if (!track) return null;
+  if (!track || remote) return null;
   return (
     <IconButton
       label={track.starred ? 'Remove track favorite' : 'Favorite track'}

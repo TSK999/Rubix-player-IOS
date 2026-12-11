@@ -4,7 +4,8 @@ on:
   # An explicit push to this build branch starts a requested build through
   # clients that cannot dispatch Actions. Normal main commits stay manual.
   push:
-    branches: ['build/ios-unsigned']
+    branches: ['build/ios-unsigned', 'codex/v0.5.0-connected']
+    paths-ignore: ['docs/**', 'CHANGELOG.md', 'LOVABLE_DEPLOYMENT.md']
   workflow_dispatch:
     inputs:
       ref:
@@ -53,6 +54,8 @@ jobs:
           npx vitest run --reporter=default --reporter=json --outputFile=ios-build/reports/frontend.json
       - name: Rust core regression suite
         run: cargo test -p rubix-core --locked --lib 2>&1 | tee ios-build/reports/rust.log
+      - name: Player backend SQL checks
+        run: npm run backend:test
       - name: Web regression checks
         run: |
           npm run web:build

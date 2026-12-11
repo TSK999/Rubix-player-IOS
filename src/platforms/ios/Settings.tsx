@@ -1,3 +1,4 @@
+import { NativeOfflineDownloads } from './OfflineDownloads';
 import { useEffect, useState, type FormEvent } from 'react';
 import { NativeAudioControls } from './AudioControls';
 import { ThemeSettings } from '../../components/settings/ThemeSettings';
@@ -181,6 +182,7 @@ export function IOSSettings() {
         <h1>Settings</h1>
       </div>
       <NativeConnection />
+      <NativeOfflineDownloads />
       <NativeAudioControls />
       <ThemeSettings />
       <section className="settings-section">

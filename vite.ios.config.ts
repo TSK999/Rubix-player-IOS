@@ -39,7 +39,7 @@ export default defineConfig({
             )
             .replace(
               '</head>',
-              `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; frame-src 'none'"/></head>`,
+              `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://ogkuwbdziljwbgspwoqp.supabase.co wss://ogkuwbdziljwbgspwoqp.supabase.co; media-src 'none'; object-src 'none'; base-uri 'self'; frame-src 'none'"/></head>`,
             );
         },
       },

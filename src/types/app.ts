@@ -24,6 +24,7 @@ export interface Snapshot {
   restoreError: string | null;
 }
 export type Page =
+  | 'statistics'
   | 'home'
   | 'albums'
   | 'artists'

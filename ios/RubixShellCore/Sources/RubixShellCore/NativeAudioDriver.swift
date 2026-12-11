@@ -10,6 +10,15 @@ public final class NativeAudioDriver: @unchecked Sendable {
     public let varispeed = AVAudioUnitVarispeed()
     public let timePitch = AVAudioUnitTimePitch()
     public let equalizer = AVAudioUnitEQ(numberOfBands: 10)
+    private var streaming: ProgressiveAudioDriver?
+    public var hasSource: Bool { file != nil || streaming != nil }
+    public var streamStatus: String? { streaming?.status }
+    public var streamError: Error? { streaming?.error }
+    public var outputRunning: Bool { streaming != nil ? streaming!.status != "error" : engine.isRunning && node.isPlaying }
+    public func openStream(_ source: NativeStream, time: Double, completion: @escaping @Sendable () -> Void) async throws {
+        close(); let next = ProgressiveAudioDriver(); streaming = next
+        try await next.open(source, time: time, audio: audio, completion: completion)
+    }
     private var audio = NativeAudioSettings()
     private var file: AVAudioFile?
     private var baseFrame: AVAudioFramePosition = 0
@@ -22,7 +31,7 @@ public final class NativeAudioDriver: @unchecked Sendable {
             band.filterType = .parametric; band.frequency = frequency; band.bandwidth = 1; band.bypass = false
         } }
     public var sourceCount: Int { engine.attachedNodes.filter { $0 is AVAudioPlayerNode }.count }
-    public var duration: Double { guard let file = file else { return 0 }; return Double(file.length) / file.processingFormat.sampleRate }
+    public var duration: Double { if let streaming = streaming { return streaming.duration }; guard let file = file else { return 0 }; return Double(file.length) / file.processingFormat.sampleRate }
     public var facts: NativeAudioFacts? {
         guard let file = file else { return nil }; let stream = file.fileFormat.streamDescription.pointee, id = stream.mFormatID
         let codec: String
@@ -46,6 +55,7 @@ public final class NativeAudioDriver: @unchecked Sendable {
         } catch { close(); throw NativeError.unsupportedAudio }
     }
     public func play(volume: Float) throws {
+        if let streaming = streaming { try streaming.play(volume: volume); return }
         guard file != nil else { throw NativeError.unsupportedAudio }
         #if os(iOS)
         if !offline { let s = AVAudioSession.sharedInstance(); try s.setCategory(.playback, mode: .default, options: []); try s.setActive(true) }
@@ -53,6 +63,7 @@ public final class NativeAudioDriver: @unchecked Sendable {
         engine.mainMixerNode.outputVolume = min(1,max(0,volume)); if !engine.isRunning { engine.prepare(); try engine.start() }; node.play(); playing = true
     }
     public func position() -> Double {
+        if let streaming = streaming { return streaming.position }
         guard let file = file else { return frozen }
         // AVAudioPlayerNode may expose an invalid render timestamp during the
         // completion/stop boundary. Passing it to playerTime raises an Obj-C
@@ -63,8 +74,9 @@ public final class NativeAudioDriver: @unchecked Sendable {
             frozen = min(duration,max(0,Double(baseFrame) / file.processingFormat.sampleRate + Double(timeline.sampleTime) / timeline.sampleRate))
         }; return frozen
     }
-    public func pause() { frozen = position(); node.pause(); engine.pause(); playing = false }
+    public func pause() { streaming?.pause(); frozen = position(); node.pause(); engine.pause(); playing = false }
     public func seek(_ time: Double, completion: @escaping @Sendable () -> Void) throws {
+        if let streaming = streaming { streaming.seek(time, completion: completion); return }
         guard let file = file, time.isFinite else { throw NativeError.invalidRequest }; node.stop(); engine.reset(); playing = false
         baseFrame = min(file.length - 1,max(0,Int64(max(0,min(time,duration)) * file.processingFormat.sampleRate))); frozen = Double(baseFrame) / file.processingFormat.sampleRate
         // Completion must enqueue actor work; stopping inside this callback can deadlock.
@@ -74,7 +86,7 @@ public final class NativeAudioDriver: @unchecked Sendable {
         node.scheduleSegment(file, startingFrame: baseFrame, frameCount: AVAudioFrameCount(file.length - baseFrame), at: nil, completionCallbackType: callback) { _ in completion() }
     }
     public func setAudio(_ value: NativeAudioSettings) throws {
-        try value.validate(); audio = value; applyAudio()
+        try value.validate(); try streaming?.setAudio(value); audio = value; applyAudio()
     }
     private func applyAudio() {
         varispeed.rate = audio.preservePitch ? 1 : audio.speed
@@ -97,8 +109,8 @@ public final class NativeAudioDriver: @unchecked Sendable {
         guard result == noErr, bins.allSatisfy({ $0.mMagnitude.isFinite && $0.mMagnitude > 0 }) else { return nil }
         return NativeEQResponse(frequencies: frequencies, db: bins.map { 20 * log10($0.mMagnitude) })
     }
-    public func setVolume(_ volume: Float) { engine.mainMixerNode.outputVolume = min(1,max(0,volume)) }
-    public func close() { node.stop(); engine.stop(); engine.reset(); playing = false; file = nil; baseFrame = 0; frozen = 0 }
+    public func setVolume(_ volume: Float) { streaming?.setVolume(volume); engine.mainMixerNode.outputVolume = min(1,max(0,volume)) }
+    public func close() { streaming?.close(); streaming = nil; node.stop(); engine.stop(); engine.reset(); playing = false; file = nil; baseFrame = 0; frozen = 0 }
     public func deactivateSession() {
         #if os(iOS)
         if !offline { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }

@@ -8,7 +8,11 @@ export const useIOSPlayback = create<{ native: IOSPlaybackState | null }>(() => 
 export function applyNativePlayback(value: IOSPlaybackState) {
   const previous = useIOSPlayback.getState().native;
   if (previous && value.sequence < previous.sequence) return;
-  const state = { ...value, error: value.error ?? null };
+  const state = {
+    ...value,
+    playbackSessionId: value.playbackSessionId?.toLowerCase(),
+    error: value.error ?? null,
+  };
   useIOSPlayback.setState({ native: state });
   usePlayback.setState(state);
 }
@@ -33,7 +37,12 @@ export function applyNativePosition(value: IOSPlaybackPosition) {
     return;
   }
   useIOSPlayback.setState({ native: { ...previous, ...value } });
-  usePlayback.setState({ time: value.time, duration: value.duration, status: value.status });
+  usePlayback.setState({
+    time: value.time,
+    duration: value.duration,
+    status: value.status,
+    listenedSeconds: value.listenedSeconds,
+  });
 }
 let writes: Promise<void> = Promise.resolve();
 export function invalidatePlaybackCommands() {
@@ -55,6 +64,15 @@ function send(value: IOSPlaybackCommand) {
   void nativePlaybackCommand(value).catch((error) => useApp.getState().notify(messageOf(error)));
 }
 export const player = {
+  loadRemoteQueue(tracks: Track[], index = 0, autoplay = false) {
+    return nativePlaybackCommand({
+      command: 'loadQueue',
+      tracks,
+      index,
+      autoplay,
+      quality: useApp.getState().snapshot?.preferences.streamQuality ?? 'original',
+    });
+  },
   playTracks(tracks: Track[], index = 0) {
     send({
       command: 'loadQueue',

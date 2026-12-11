@@ -1,6 +1,7 @@
 import { accountKey } from './adapter';
 import { usePlayback } from '../../stores/playback';
 import { player } from '../../services/playback/engine';
+import { UUID } from '../../services/rubix/protocol';
 import { entries } from '../../services/playback/queue';
 import type { Track } from '../../types/music';
 export function restoreWebQueue() {
@@ -21,7 +22,12 @@ export function restoreWebQueue() {
       shuffle: data.shuffle === true,
       repeat: ['off', 'all', 'one'].includes(data.repeat) ? data.repeat : 'off',
     });
-    if (queue.length) player.playIndex(index, false);
+    if (queue.length) {
+      player.playIndex(index, false);
+      if (typeof data.playbackSessionId === 'string' && UUID.test(data.playbackSessionId))
+        usePlayback.setState({ playbackSessionId: data.playbackSessionId });
+      if (Number.isFinite(data.time) && data.time >= 0) player.seek(data.time);
+    }
   } catch {
     /* Evicted/corrupt queues start empty. No autoplay on reload. */
   }
@@ -32,7 +38,9 @@ export function persistWebQueue() {
       s.queue === p.queue &&
       s.index === p.index &&
       s.shuffle === p.shuffle &&
-      s.repeat === p.repeat
+      s.repeat === p.repeat &&
+      s.playbackSessionId === p.playbackSessionId &&
+      Math.floor(s.time / 5) === Math.floor(p.time / 5)
     )
       return;
     try {
@@ -44,6 +52,8 @@ export function persistWebQueue() {
             return track;
           }),
           index: s.index,
+          playbackSessionId: s.playbackSessionId,
+          time: s.time,
           shuffle: s.shuffle,
           repeat: s.repeat,
         }),

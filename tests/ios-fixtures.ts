@@ -40,7 +40,7 @@ export const iosBootstrap = (): IOSBootstrap => ({
     networking: true,
     backgroundPlayback: true,
     effects: true,
-    playbackMode: 'download-before-playback',
+    playbackMode: 'progressive-streaming',
   },
 });
 export function iosBridge(): RubixShellBridge {

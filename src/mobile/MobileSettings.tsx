@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp, messageOf } from '../stores/app';
 import { connection, queryClient } from '../services/navidrome/api';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import { ThemeSettings } from '../components/settings/ThemeSettings';
 import { VisualizerControls } from '../components/audio/AudioPanel';
 import { SpeedPitch } from '../components/audio/EffectsControls';

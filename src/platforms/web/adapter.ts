@@ -40,7 +40,7 @@ function snapshot(): Snapshot {
     server: session.authenticated ? { url: 'Rubix Web', username: session.username! } : null,
     preferences: session.namespace ? readPreferences(session.namespace) : webDefaults(),
     mediaBaseUrl: '/api',
-    version: '0.3.0',
+    version: '0.5.0',
     restoreError: offlineSession()
       ? 'Offline library. Reconnect to Tailscale and sign in to browse Navidrome.'
       : null,

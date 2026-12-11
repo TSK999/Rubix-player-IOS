@@ -66,6 +66,10 @@ public struct NativeQueueEntry: Codable, Sendable, Equatable {
     public init(track: NativeTrack) { self.track = track }
 }
 public struct NativePlaybackState: Codable, Sendable {
+    public var playbackSessionId: String?
+    public var listenedSeconds: Double?
+    public var inheritedListeningSeconds: Double?
+    public var inheritedScrobbleStatus: String?
     public var sequence: Int64 = 0
     public var queue: [NativeQueueEntry] = []
     public var index = -1
@@ -92,9 +96,10 @@ public struct NativePlaybackPosition: Codable, Sendable {
     public let time: Double
     public let duration: Double
     public let status: String
+    public let listenedSeconds: Double?
     public let downloadBytes: Int64
     public let downloadTotal: Int64?
-    init(_ s: NativePlaybackState) { sequence = s.sequence; entryKey = s.current?.key; time = s.time; duration = s.duration; status = s.status; downloadBytes = s.downloadBytes; downloadTotal = s.downloadTotal }
+    init(_ s: NativePlaybackState) { listenedSeconds = s.listenedSeconds; sequence = s.sequence; entryKey = s.current?.key; time = s.time; duration = s.duration; status = s.status; downloadBytes = s.downloadBytes; downloadTotal = s.downloadTotal }
 }
 public enum NativeRequestPolicy {
     public static let operations: [String: Set<String>] = [

@@ -7,7 +7,9 @@ import { useApp, messageOf } from './stores/app';
 import { refreshLibrary } from './platforms/desktop/synchronization';
 import { usePlayback } from './stores/playback';
 import { desktopAvailable } from './services/navidrome/api';
-import { player } from './services/playback/engine';
+import { player } from './services/rubix/transport';
+import { ConnectedControls } from './components/connected/ConnectedControls';
+import { Statistics } from './components/connected/Statistics';
 import { Titlebar } from './layouts/Titlebar';
 import { BackButton, Sidebar } from './layouts/Sidebar';
 import { PlayerBar } from './components/PlaybackControls';
@@ -63,6 +65,8 @@ function CurrentPage() {
       return <Favorites />;
     case 'search':
       return <SearchPage />;
+    case 'statistics':
+      return <Statistics />;
     case 'settings':
       return <Settings />;
   }
@@ -227,7 +231,7 @@ export default function App() {
         {!fullscreen && <Titlebar />}
         {booting ? (
           <Loading label="Opening Rubix Player…" />
-        ) : !connected && !libraryStatus.data?.cachedAvailable ? (
+        ) : !connected && !libraryStatus.data?.cachedAvailable && route.page !== 'statistics' ? (
           <Connect />
         ) : (
           <>
@@ -238,6 +242,7 @@ export default function App() {
                   <div className="content-toolbar">
                     <BackButton />
                     <div className="toolbar-right">
+                      <ConnectedControls />
                       <span className="toolbar-status">{playing ? 'Playing' : 'Library'}</span>
                       <IconButton
                         label="Refresh library"

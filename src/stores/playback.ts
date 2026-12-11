@@ -4,6 +4,9 @@ import type { Track } from '../types/music';
 import type { Preferences } from '../types/app';
 
 export interface PlaybackState {
+  playbackSessionId?: string;
+  lastCompletedSessionId?: string;
+  listenedSeconds?: number;
   queue: QueueEntry[];
   index: number;
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'error';

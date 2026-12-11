@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   Album,
+  BarChart3,
   ChevronLeft,
   Clock3,
   Heart,
@@ -26,6 +27,7 @@ const items: { page: Page; label: string; icon: LucideIcon }[] = [
   { page: 'tracks', label: 'Tracks', icon: Music2 },
   { page: 'playlists', label: 'Playlists', icon: ListMusic },
   { page: 'favorites', label: 'Favorites', icon: Heart },
+  { page: 'statistics', label: 'Listening statistics', icon: BarChart3 },
   { page: 'recent', label: 'Recently Added', icon: Clock3 },
 ];
 export function Sidebar() {
@@ -33,7 +35,7 @@ export function Sidebar() {
   const navigate = useApp((state) => state.navigate);
   const collapsed = useApp((state) => !!state.snapshot?.preferences.sidebarCollapsed);
   const server = useApp((state) => state.snapshot?.server);
-  const version = useApp((state) => state.snapshot?.version ?? '0.3.0');
+  const version = useApp((state) => state.snapshot?.version ?? '0.5.0');
   const health = useQuery({
     queryKey: ['connection-health'],
     queryFn: () => api('ping'),

@@ -10,7 +10,7 @@ import { ChevronDown, LoaderCircle, RefreshCw, Server, Unplug } from 'lucide-rea
 import { connection, queryClient } from '../services/navidrome/api';
 import { useApp, messageOf } from '../stores/app';
 import { refreshLibrary, clearLibraryCache } from '../platforms/desktop/synchronization';
-import { player } from '../services/playback/engine';
+import { player } from '../services/rubix/transport';
 import type { Preferences } from '../types/app';
 import { VisualizerControls } from '../components/audio/AudioPanel';
 

@@ -42,7 +42,7 @@ async function initialize() {
           server: null,
           connected: false,
           mediaBaseUrl: '',
-          version: '0.3.0',
+          version: '0.5.0',
           restoreError: null,
         },
         true,

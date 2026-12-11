@@ -161,11 +161,12 @@ export function createRubixServer(options = {}) {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://ogkuwbdziljwbgspwoqp.supabase.co wss://ogkuwbdziljwbgspwoqp.supabase.co; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     );
     res.setHeader('Cache-Control', 'no-store');
     if (secure) res.setHeader('Strict-Transport-Security', 'max-age=86400');
-    if (req.headers['sec-fetch-site'] === 'cross-site')
+    const authNavigation = req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document' && /^\/(?:auth\/callback|reset-password)(?:\?|$)/.test(req.url);
+    if (req.headers['sec-fetch-site'] === 'cross-site' && !authNavigation)
       throw new HttpError(403, 'Cross-site requests are blocked.');
     let url;
     try {

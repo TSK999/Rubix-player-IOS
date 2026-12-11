@@ -1,6 +1,6 @@
 # Rubix Player Mobile — Windows and iPhone setup
 
-This is the mobile extension of the supplied Rubix Player 0.3.0 project. The
+This is the web production target of Rubix Player 0.5.0 Connected. The
 React library/API, music models, queue, audio processing, visualizer, palettes,
 Media Session and theme system are shared. Tauri's native features remain in the
 desktop build. The browser build does not load a Tauri bridge or Discord.

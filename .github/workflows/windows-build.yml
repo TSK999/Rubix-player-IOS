@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['build/windows-startup']
+    branches: ['build/windows-startup', 'codex/v0.5.0-connected']
+    paths-ignore: ['docs/**', 'CHANGELOG.md', 'LOVABLE_DEPLOYMENT.md']
 
 permissions:
   contents: read
